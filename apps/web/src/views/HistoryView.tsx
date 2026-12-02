@@ -7,7 +7,7 @@ import { HistoryStats } from "../components/charts/HistoryStats";
 import { Loading } from "../components/common/Feedback";
 import { PageHeader } from "../components/common/PageHeader";
 import { PeriodSelector } from "../components/forms/PeriodSelector";
-import { CORRELATION_METRICS, METRIC_UNITS, METRIC_VISUALS } from "../constants/metrics";
+import { CORRELATION_METRICS, isDisplayMetricForZone, METRIC_UNITS, METRIC_VISUALS } from "../constants/metrics";
 import { useHistoryFilters } from "../composables/useHistoryFilters";
 import { useLiveHistories } from "../composables/useLiveHistories";
 import { useNow } from "../composables/useNow";
@@ -104,7 +104,8 @@ export function HistoryView() {
         <aside className="space-selector" aria-label="Sélectionner un espace">
           <span className="section-kicker">Espaces suivis</span>
           {zones.map((item) => {
-            const readings = item.metrics.map((type) => latest.get(readingKey(item.code, type)));
+            const metrics = item.metrics.filter((type) => isDisplayMetricForZone(type, item.code));
+            const readings = metrics.map((type) => latest.get(readingKey(item.code, type)));
             const fresh = readings.filter((reading) => isFresh(reading, now)).length;
             const newest = readings
               .filter((reading) => reading != null)
@@ -126,7 +127,7 @@ export function HistoryView() {
                   </small>
                 ) : (
                   <small>
-                    {formatZoneType(item.zone_type)} · {fresh}/{item.metrics.length} mesures à jour
+                    {formatZoneType(item.zone_type)} · {fresh}/{metrics.length} mesures à jour
                   </small>
                 )}
                 <ChevronRight size={16} aria-hidden="true" />
@@ -212,7 +213,6 @@ export function HistoryView() {
                 <HistoryStats history={historyData} metric={metric} />
               </section>
               <CorrelationPanel
-                zoneName={zoneDisplayName(zone)}
                 supported={correlationSupported}
                 period={shown}
                 series={series}

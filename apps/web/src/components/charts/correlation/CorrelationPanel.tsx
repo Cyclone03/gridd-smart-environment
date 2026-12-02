@@ -1,9 +1,8 @@
-import { GitCompareArrows, Info, Lightbulb } from "lucide-react";
+import { GitCompareArrows, Info } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { METRIC_VISUALS } from "../../../constants/metrics";
 import type { ResolvedPeriod } from "../../../resources/period";
 import { analyseAllPairs, MIN_POINTS, pairKey, type Series } from "../../../utils/correlation";
-import { pairConclusion, pairLabel, synthesis } from "../../../utils/correlationInsights";
 import { ErrorMessage, Loading } from "../../common/Feedback";
 import { CorrelationMatrix } from "./CorrelationMatrix";
 import { NormalizedOverlay } from "./NormalizedOverlay";
@@ -15,7 +14,6 @@ import { PairScatter } from "./PairScatter";
  * appliquée. Les séries sont chargées par la vue (useCorrelationSeries).
  */
 export function CorrelationPanel({
-  zoneName,
   supported,
   period,
   series,
@@ -23,7 +21,6 @@ export function CorrelationPanel({
   error,
   onRetry,
 }: {
-  zoneName: string;
   /** Faux si l'espace mesure moins de deux grandeurs comparables. */
   supported: boolean;
   period: ResolvedPeriod;
@@ -34,7 +31,6 @@ export function CorrelationPanel({
 }) {
   const pairs = useMemo(() => analyseAllPairs(series ?? []), [series]);
   const available = useMemo(() => (series ?? []).map((s) => s.type), [series]);
-  const conclusions = useMemo(() => synthesis(pairs, available), [pairs, available]);
   const bucketMinutes = series?.[0]?.bucketMinutes ?? 15;
   const multiDay = period.end.getTime() - period.start.getTime() > 86_400_000;
 
@@ -94,34 +90,11 @@ export function CorrelationPanel({
             <PairScatter key={pairKey(p.a, p.b)} pair={p} />
           ))}
         </div>
-        <div className="corr-conclusions">
-          <h4>
-            <Lightbulb size={17} /> Conclusions
-          </h4>
-          <div className="corr-conclusion-list">
-            {pairs.map((p) => (
-              <div className="corr-conclusion" key={pairKey(p.a, p.b)}>
-                <strong>{pairLabel(p)}</strong>
-                <p>{pairConclusion(p, bucketMinutes)}</p>
-              </div>
-            ))}
-          </div>
-          <div className="corr-synthesis">
-            <strong>
-              Synthèse pour {zoneName} · {period.label}
-            </strong>
-            <ul>
-              {conclusions.map((c, i) => (
-                <li key={i}>{c}</li>
-              ))}
-            </ul>
-          </div>
-          <p className="corr-note">
-            <Info size={13} /> Coefficient de Pearson calculé sur les moyennes par créneau de {bucketMinutes} min. Une
-            corrélation indique que deux mesures varient ensemble, pas que l’une cause l’autre. La valeur p est
-            indicative : des mesures consécutives ne sont pas totalement indépendantes.
-          </p>
-        </div>
+        <p className="corr-note">
+          <Info size={13} /> Coefficient de Pearson calculé sur les moyennes par créneau de {bucketMinutes} min. Une
+          corrélation indique que deux mesures varient ensemble, pas que l’une cause l’autre. La valeur p est
+          indicative : des mesures consécutives ne sont pas totalement indépendantes.
+        </p>
       </>
     );
 

@@ -1,5 +1,6 @@
 import { Droplets, Thermometer, Users, Volume2, Wind, type LucideIcon } from "lucide-react";
 import type { DisplayMetric, MetricType } from "../resources/observation";
+import { GRIDD_LAB_ZONE_CODE } from "./zones";
 
 /** Présentation des mesures dans l'interface (libellés, icônes, couleurs). */
 export interface MetricVisual {
@@ -51,4 +52,11 @@ export type CorrelationMetric = (typeof CORRELATION_METRICS)[number];
 
 export function isDisplayMetric(value: string | null | undefined): value is DisplayMetric {
   return DISPLAY_METRICS.includes(value as DisplayMetric);
+}
+
+export function isDisplayMetricForZone(
+  value: string | null | undefined,
+  zoneCode: string,
+): value is DisplayMetric {
+  return isDisplayMetric(value) && (value !== "occupancy" || zoneCode === GRIDD_LAB_ZONE_CODE);
 }

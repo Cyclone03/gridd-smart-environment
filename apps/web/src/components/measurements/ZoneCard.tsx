@@ -1,6 +1,6 @@
 import { useNow } from "../../composables/useNow";
 import { STALE_READING_MS } from "../../constants/app";
-import { isDisplayMetric } from "../../constants/metrics";
+import { isDisplayMetricForZone } from "../../constants/metrics";
 import { isClimatePredictionZoneCode } from "../../resources/climatePrediction";
 import type { Zone } from "../../resources/zone";
 import { OutdoorWeather } from "../dashboard/OutdoorWeather";
@@ -21,7 +21,7 @@ export function ZoneCard({
   alertCount: number;
   onHistory: () => void;
 }) {
-  const metrics = zone.metrics.filter(isDisplayMetric);
+  const metrics = zone.metrics.filter((metric) => isDisplayMetricForZone(metric, zone.code));
   const newest = metrics
     .map((type) => latest.get(readingKey(zone.code, type)))
     .filter((item) => item != null)

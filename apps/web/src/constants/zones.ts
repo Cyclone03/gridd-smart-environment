@@ -7,8 +7,11 @@
  * comportement existant de l'interface.
  */
 export const ZONE_DISPLAY_NAMES: Record<string, string> = {
-  "occupancy-camera": "GRIDD",
+  "occupancy-camera": "Laboratoire GRIDD",
+  "meeting-room": "Salle de réunion",
 };
+
+export const GRIDD_LAB_ZONE_CODE = "gridd";
 
 /** Zones présentes en base mais non affichées. */
 export const HIDDEN_ZONE_NAMES = new Set(["Salle du GRIDD"]);

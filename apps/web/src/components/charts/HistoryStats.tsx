@@ -1,7 +1,6 @@
 import type { ZoneHistory } from "../../resources/history";
 import type { MetricType } from "../../resources/observation";
 import { formatValue } from "../../utils/format";
-import { naiveNextValue } from "../../utils/prediction";
 
 const TREND_LABELS = { rising: "En hausse", falling: "En baisse", stable: "Stable" } as const;
 
@@ -11,7 +10,6 @@ export function HistoryStats({ history, metric }: { history: ZoneHistory | null;
   const withUnit = (value: number | null | undefined) =>
     value != null && history ? `${formatValue(value, metric)} ${history.unit}` : "—";
   const trend = stats && stats.count > 0 ? stats.trend : null;
-  const projection = naiveNextValue(history?.points.at(-1)?.average, metric, trend);
 
   return (
     <div className="history-stats">
@@ -34,10 +32,6 @@ export function HistoryStats({ history, metric }: { history: ZoneHistory | null;
       <div>
         <span>Tendance</span>
         <strong>{trend ? TREND_LABELS[trend] : "—"}</strong>
-      </div>
-      <div title="Extrapolation indicative : dernière moyenne ajustée selon la tendance.">
-        <span>Prochaine valeur (indicative)</span>
-        <strong>{withUnit(projection)}</strong>
       </div>
     </div>
   );

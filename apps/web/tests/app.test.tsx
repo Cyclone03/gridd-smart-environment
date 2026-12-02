@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { REALTIME_RECONNECT_MS } from "../src/constants/app";
+import type { Zone } from "../src/resources/zone";
 import { alert, climatePrediction, dashboardApi, history, observations, renderApp, rule, weatherSnapshot, zones } from "./helpers";
 
 describe("routes et vues principales", () => {
@@ -14,6 +15,7 @@ describe("routes et vues principales", () => {
     // Occupation du laboratoire : 6 personnes sur une capacité de 30.
     expect(screen.getByText("Occupation du laboratoire").nextSibling).toHaveTextContent("6 pers.");
     expect(screen.getByText("20 % de la capacité")).toBeInTheDocument();
+    expect(screen.queryByText("Indice de confort sonore")).not.toBeInTheDocument();
     expect(screen.queryByText("Confort thermique")).not.toBeInTheDocument();
     expect(screen.queryByText("Énergie estimée (24 h)")).not.toBeInTheDocument();
     expect(screen.queryByText("Nombre de personnes dans le GRIDD")).not.toBeInTheDocument();
@@ -30,7 +32,7 @@ describe("routes et vues principales", () => {
   });
 
   it("affiche les espaces avec les seules mesures de leurs capteurs", async () => {
-    dashboardApi();
+    dashboardApi(undefined, { zones: [{ ...zones[0], name: "Meeting room" }, zones[1]] });
     renderApp("/spaces");
     const card = (await screen.findByRole("heading", { name: "Salle de réunion" })).closest("article")!;
     expect(within(card).getByText("Température")).toBeInTheDocument();
@@ -60,12 +62,51 @@ describe("routes et vues principales", () => {
     expect(within(card).getAllByText("Indisponible").length).toBeGreaterThan(0);
   });
 
-  it("affiche l'occupation dans tout espace équipé d'un compteur", async () => {
-    const zone = { ...zones[0], metrics: [...zones[0].metrics, "occupancy" as const] };
-    dashboardApi(undefined, { zones: [zone] });
+  it("affiche l'occupation seulement dans le laboratoire GRIDD", async () => {
+    const meetingRoom: Zone = { ...zones[0], metrics: [...zones[0].metrics, "occupancy"] };
+    const openWorkspace: Zone = {
+      ...zones[0],
+      id: 3,
+      name: "Espace ouvert",
+      code: "open-workspace",
+      zone_type: "open_workspace",
+      metrics: ["temperature", "occupancy"],
+    };
+    dashboardApi(undefined, { zones: [meetingRoom, openWorkspace, zones[1]] });
     renderApp("/spaces");
-    const card = (await screen.findByRole("heading", { name: "Salle de réunion" })).closest("article")!;
-    expect(within(card).getByText("Occupation")).toBeInTheDocument();
+    const meetingCard = (await screen.findByRole("heading", { name: "Salle de réunion" })).closest("article")!;
+    const openWorkspaceCard = (await screen.findByRole("heading", { name: "Espace ouvert" })).closest("article")!;
+    const labCard = (await screen.findByRole("heading", { name: "Laboratoire GRIDD" })).closest("article")!;
+    expect(within(meetingCard).queryByText("Occupation")).not.toBeInTheDocument();
+    expect(within(openWorkspaceCard).queryByText("Occupation")).not.toBeInTheDocument();
+    expect(within(labCard).getByText("Occupation")).toBeInTheDocument();
+  });
+
+  it("ne compte pas l'occupation de l'espace ouvert dans la synthèse du laboratoire", async () => {
+    const openWorkspace: Zone = {
+      ...zones[0],
+      id: 3,
+      name: "Espace ouvert",
+      code: "open-workspace",
+      zone_type: "open_workspace",
+      metrics: ["temperature", "occupancy"],
+    };
+    const openWorkspaceOccupancy = {
+      ...observations[1],
+      id: 12,
+      zone: openWorkspace.id,
+      zone_code: openWorkspace.code,
+      zone_name: openWorkspace.name,
+      value: 20,
+    };
+    dashboardApi(undefined, {
+      zones: [zones[0], openWorkspace, zones[1]],
+      latest: [...observations, openWorkspaceOccupancy],
+    });
+    renderApp("/");
+    await waitFor(() => {
+      expect(screen.getByText("Occupation du laboratoire").nextSibling).toHaveTextContent("6 pers.");
+    });
   });
 
   it("navigue entre les vues depuis la barre principale", async () => {
@@ -370,6 +411,20 @@ describe("analyse historique et période d'observation", () => {
     const span = Date.parse(call.query.get("end")!) - Date.parse(call.query.get("start")!);
     expect(span).toBe(6 * 3_600_000);
     expect(screen.getByText("En hausse")).toBeInTheDocument();
+    expect(screen.queryByText("Prochaine valeur (indicative)")).not.toBeInTheDocument();
+  });
+
+  it("affiche les corrélations sans conclusions génériques", async () => {
+    dashboardApi((request) =>
+      request.path.endsWith("/history/")
+        ? { body: history(24, { type: request.query.get("type") as never }) }
+        : undefined,
+    );
+    renderApp("/history?zone=meeting-room&metric=temperature&period=6h");
+    expect(await screen.findByText("Matrice de corrélation")).toBeInTheDocument();
+    expect(screen.queryByText("Conclusions")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Synthèse pour/)).not.toBeInTheDocument();
+    expect(screen.getByText(/corrélation indique que deux mesures varient ensemble/)).toBeInTheDocument();
   });
 
   it("recharge le graphique sans recharger la page quand la période change", async () => {

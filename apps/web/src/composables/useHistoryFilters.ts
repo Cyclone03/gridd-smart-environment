@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
-import { isDisplayMetric } from "../constants/metrics";
+import { isDisplayMetric, isDisplayMetricForZone } from "../constants/metrics";
 import type { DisplayMetric } from "../resources/observation";
 import type { Zone } from "../resources/zone";
 
@@ -18,7 +18,10 @@ export function useHistoryFilters(zones: Zone[]) {
     () => zones.find((item) => item.code === requestedZone) ?? zones[0] ?? null,
     [zones, requestedZone],
   );
-  const availableMetrics = useMemo(() => (zone?.metrics ?? []).filter(isDisplayMetric), [zone]);
+  const availableMetrics = useMemo(
+    () => zone?.metrics.filter((value) => isDisplayMetricForZone(value, zone.code)) ?? [],
+    [zone],
+  );
   const metric: DisplayMetric =
     isDisplayMetric(requestedMetric) && availableMetrics.includes(requestedMetric)
       ? requestedMetric

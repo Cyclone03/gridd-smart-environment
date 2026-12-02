@@ -3,10 +3,11 @@ import { SummaryCard } from "../components/common/SummaryCard";
 import { ClimatePredictions } from "../components/dashboard/ClimatePredictions";
 import { useNow } from "../composables/useNow";
 import { SITE_LABEL } from "../constants/app";
-import { DISPLAY_METRICS, isDisplayMetric, METRIC_VISUALS } from "../constants/metrics";
+import { DISPLAY_METRICS, isDisplayMetricForZone, METRIC_VISUALS } from "../constants/metrics";
+import { GRIDD_LAB_ZONE_CODE } from "../constants/zones";
 import { useDashboard } from "../stores/dashboardStore";
 import { formatLongDate, formatReadingTime, formatValue } from "../utils/format";
-import { occupancyRate, soundComfortIndex } from "../utils/indicators";
+import { occupancyRate } from "../utils/indicators";
 import { averageLatest, isFresh, readingKey, totalLatest } from "../utils/observations";
 
 /** Vue d'ensemble : synthèse des dernières mesures de tous les espaces. */
@@ -19,13 +20,20 @@ export function OverviewView() {
     hvacEnergyEstimateDataInvalid,
   } = useDashboard();
   const now = useNow();
-  const visibleZones = zones.filter((zone) => zone.metrics.some(isDisplayMetric));
+  const visibleZones = zones.filter((zone) =>
+    zone.metrics.some((metric) => isDisplayMetricForZone(metric, zone.code)),
+  );
   // Seules les mesures à jour entrent dans les moyennes.
   const temperature = averageLatest(visibleZones, latest, "temperature", now);
   const humidity = averageLatest(visibleZones, latest, "humidity", now);
   const sound = averageLatest(visibleZones, latest, "sound_level", now);
   // Personnes présentes : somme des comptages à jour (caméra du laboratoire).
-  const occupancy = totalLatest(visibleZones, latest, "occupancy", now);
+  const occupancy = totalLatest(
+    visibleZones.filter((zone) => zone.code === GRIDD_LAB_ZONE_CODE),
+    latest,
+    "occupancy",
+    now,
+  );
   const coverage = (stat: { count: number; expected: number }) => `${stat.count}/${stat.expected} espaces à jour`;
   const hvacTotals = (variant: "current" | "future_h1") => {
     const values = visibleZones.map((zone) => hvacEnergyEstimates.get(zone.code)?.[variant]);
@@ -100,13 +108,6 @@ export function OverviewView() {
           icon={Users}
           tone="red"
         />
-        <SummaryCard
-          label="Indice de confort sonore"
-          value={sound.value == null ? "—" : String(soundComfortIndex(sound.value))}
-          detail={`${coverage(sound)} · indicatif`}
-          icon={Volume2}
-          tone="violet"
-        />
       </section>
       <section className="summary-grid three-columns" aria-label="Estimations énergétiques HVAC">
         <SummaryCard
@@ -131,7 +132,9 @@ export function OverviewView() {
         </div>
         <div className="availability-grid">
           {DISPLAY_METRICS.map((type) => {
-            const equipped = visibleZones.filter((zone) => zone.metrics.includes(type));
+            const equipped = visibleZones.filter(
+              (zone) => zone.metrics.includes(type) && isDisplayMetricForZone(type, zone.code),
+            );
             const count = equipped.filter((zone) => isFresh(latest.get(readingKey(zone.code, type)), now)).length;
             const Icon = METRIC_VISUALS[type].icon;
             return (

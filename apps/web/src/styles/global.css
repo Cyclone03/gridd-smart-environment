@@ -1721,60 +1721,6 @@ button {
   height: 230px;
   margin-top: 8px;
 }
-.corr-conclusions {
-  margin-top: 16px;
-  padding: 18px;
-  border: 1px solid #cfe3dc;
-  border-radius: 10px;
-  background: #f3f9f7;
-}
-.corr-conclusions h4 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 12px;
-  color: var(--green);
-  font-size: 15px;
-}
-.corr-conclusion-list {
-  display: grid;
-  gap: 8px;
-}
-.corr-conclusion {
-  padding: 11px 13px;
-  border: 1px solid #dce9e4;
-  border-radius: 8px;
-  background: #fff;
-}
-.corr-conclusion strong {
-  font-size: 12px;
-}
-.corr-conclusion p {
-  margin: 3px 0 0;
-  color: #3c4845;
-  font-size: 12px;
-  line-height: 1.6;
-}
-.corr-synthesis {
-  margin-top: 12px;
-  padding: 13px 15px;
-  border-left: 3px solid var(--green);
-  border-radius: 0 8px 8px 0;
-  background: #fff;
-}
-.corr-synthesis strong {
-  font-size: 13px;
-}
-.corr-synthesis ul {
-  margin: 7px 0 0;
-  padding-left: 18px;
-}
-.corr-synthesis li {
-  margin: 4px 0;
-  color: #2d3835;
-  font-size: 12px;
-  line-height: 1.6;
-}
 .corr-note {
   display: flex;
   gap: 6px;
