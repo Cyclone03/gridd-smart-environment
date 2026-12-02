@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand
 from modules.database.models import AlarmRule, Sensor, ThresholdProfile, Zone
 from shared.kernel.metrics import MetricCatalog
 from shared.kernel.sensor_identity import sensor_key
+from shared.kernel.zones import ZoneCatalog
 
 
 class Command(BaseCommand):
@@ -10,16 +11,18 @@ class Command(BaseCommand):
 
     help = "Crée des zones, capteurs et règles d'alarme de démonstration"
 
+    # Zones de référence (codes, noms français, types) : shared.kernel.zones.
     ZONES = [
-        ("Bureau des professeurs", "professors-office", Zone.ZoneType.OFFICE),
-        ("Cubicule de travail individuel 01", "individual-work-cubicle-01", Zone.ZoneType.CUBICLE),
-        ("Cubicule de travail individuel 02", "individual-work-cubicle-02", Zone.ZoneType.CUBICLE),
-        ("Espace de travail ouvert", "open-workspace", Zone.ZoneType.OPEN_WORKSPACE),
-        ("Salle de réunion", "meeting-room", Zone.ZoneType.MEETING_ROOM),
-        ("Salle des serveurs et équipements", "server-equipment-room", Zone.ZoneType.SERVER_ROOM),
-        # Laboratoire entier : occupation mesurée par la caméra GRIDD
-        # (GRIDD_NODE_ZONES=occupancy-camera=gridd), capacité de référence 30.
-        ("Laboratoire GRIDD", "gridd", Zone.ZoneType.LAB),
+        (zone.name, zone.code, zone.zone_type)
+        for zone in (
+            ZoneCatalog.get("professors-office"),
+            ZoneCatalog.get("individual-work-cubicle-01"),
+            ZoneCatalog.get("individual-work-cubicle-02"),
+            ZoneCatalog.get("open-workspace"),
+            ZoneCatalog.get("meeting-room"),
+            ZoneCatalog.get("server-equipment-room"),
+            ZoneCatalog.get("gridd"),
+        )
     ]
 
     SENSORS = [

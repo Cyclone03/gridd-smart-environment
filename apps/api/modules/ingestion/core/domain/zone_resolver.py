@@ -1,4 +1,4 @@
-from shared.kernel.vocabulary import ZoneType
+from shared.kernel.zones import ZoneCatalog
 
 from .zone_descriptor import ZoneDescriptor
 
@@ -18,14 +18,6 @@ class ZoneResolver:
     créait un « espace » par nœud : node01, node02…).
     """
 
-    TYPES_BY_CODE = {
-        "server-equipment-room": ZoneType.SERVER_ROOM,
-        "professors-office": ZoneType.OFFICE,
-        "meeting-room": ZoneType.MEETING_ROOM,
-        "open-workspace": ZoneType.OPEN_WORKSPACE,
-        "gridd": ZoneType.LAB,
-    }
-    TYPES_BY_PREFIX = (("individual-work-cubicle", ZoneType.CUBICLE),)
     CODE_KEYS = ("zone_id", "zoneId", "zone_code", "zoneCode")
 
     def __init__(self, node_zones=None):
@@ -37,7 +29,9 @@ class ZoneResolver:
             code = self._node_zones.get(node_id)
         if not code:
             return None
-        return ZoneDescriptor(code=code, name=name, zone_type=self.infer_type(code))
+        # Nom de référence (français) pour les zones GRIDD connues, quel que
+        # soit le libellé du capteur ; à défaut, le libellé reçu.
+        return ZoneDescriptor(code=code, name=ZoneCatalog.name_for(code, name), zone_type=self.infer_type(code))
 
     def _from_metadata(self, metadata):
         zone = metadata.get("zone")
@@ -55,10 +49,6 @@ class ZoneResolver:
     def _text(value):
         return value.strip() if isinstance(value, str) and value.strip() else None
 
-    def infer_type(self, code) -> str | None:
-        if code in self.TYPES_BY_CODE:
-            return self.TYPES_BY_CODE[code]
-        for prefix, zone_type in self.TYPES_BY_PREFIX:
-            if code.startswith(prefix):
-                return zone_type
-        return None
+    @staticmethod
+    def infer_type(code) -> str | None:
+        return ZoneCatalog.type_for(code)

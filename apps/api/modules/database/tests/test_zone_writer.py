@@ -18,6 +18,12 @@ class ZoneWriterNamingTests(TestCase):
         self.assertFalse(changed)
         self.assertEqual(Zone.objects.get(code="meeting-room").name, "Salle de réunion")
 
+    def test_english_label_left_by_a_sensor_is_replaced_by_the_reference_name(self):
+        Zone.objects.create(code="meeting-room", name="Meeting room", zone_type=Zone.ZoneType.MEETING_ROOM)
+        zone, changed = ZoneWriter().upsert("meeting-room", "Salle de réunion", Zone.ZoneType.MEETING_ROOM)
+        self.assertTrue(changed)
+        self.assertEqual(zone.name, "Salle de réunion")
+
     def test_placeholder_name_and_unknown_type_are_completed(self):
         Zone.objects.create(code="meeting-room", name="meeting-room", zone_type=Zone.ZoneType.OTHER)
         zone, changed = ZoneWriter().upsert("meeting-room", "Salle de réunion", Zone.ZoneType.MEETING_ROOM)

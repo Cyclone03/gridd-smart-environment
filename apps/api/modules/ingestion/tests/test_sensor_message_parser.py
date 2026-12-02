@@ -114,7 +114,8 @@ class GriddFormatsTests(SimpleTestCase):
         self.assertEqual(reading.observed_at.isoformat(), "2026-12-02T20:35:00.596074+00:00")
         zone = ZoneResolver().resolve(reading.source_metadata, reading.node_id)
         self.assertEqual(zone.code, "individual-work-cubicle-01")
-        self.assertEqual(zone.name, "Individual work cubicle 01")
+        # Nom de référence français, pas le libellé anglais du capteur.
+        self.assertEqual(zone.name, "Cubicule de travail individuel 01")
 
     def test_environmental_metadata_zone_uses_broker_timestamp(self):
         from modules.ingestion.core.domain.zone_resolver import ZoneResolver

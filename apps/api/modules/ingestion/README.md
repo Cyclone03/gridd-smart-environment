@@ -11,6 +11,10 @@ déplacé ou réétiqueté alimente simplement le capteur de sa nouvelle zone. L
 `node_id` reçu n'est gardé que comme provenance (`metadata.source_node_id`
 du capteur, `node_id` de l'événement).
 
+Les zones GRIDD connues reçoivent leur nom de référence français
+(`shared.kernel.zones.ZoneCatalog`) dès la première mesure, quel que soit le
+libellé du capteur ; une zone inconnue garde le libellé reçu.
+
 La zone est lue dans `metadata` ou `location` (format des nœuds acoustiques)
 du message (`zone` objet `{id, label}` ou chaîne, `zone_id`, `zoneId`…, y
 compris à la racine du message). Horodatage : `observed_at`, `observedAt` ou

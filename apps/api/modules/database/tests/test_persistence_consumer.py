@@ -130,7 +130,7 @@ class PersistenceConsumerTests(TestCase):
         )
 
     def test_zones_changed_is_published_only_when_the_zone_list_changes(self):
-        def deliver(node_id, name="Salle"):
+        def deliver(node_id, name="Salle principale"):
             event = self.observation_event(str(uuid.uuid4()))
             event.payload["node_id"] = node_id
             event.payload["zone"]["name"] = name
@@ -144,7 +144,7 @@ class PersistenceConsumerTests(TestCase):
         self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 1)
         deliver("n2", name="Meeting room")  # libellé d'un autre capteur : le nom reste
         self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 1)
-        self.assertEqual(Zone.objects.get(code="salle").name, "Salle")
+        self.assertEqual(Zone.objects.get(code="salle").name, "Salle principale")
         self.assertEqual(self.published(EventTypes.ZONES_CHANGED)[0].payload, {"zone_code": "salle"})
 
     def test_redelivered_observation_is_persisted_once(self):

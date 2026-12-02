@@ -1,5 +1,6 @@
 from modules.database.models import ThresholdProfile, Zone
 from shared.kernel.vocabulary import ZoneType
+from shared.kernel.zones import ZoneCatalog
 
 
 class ZoneWriter:
@@ -12,19 +13,23 @@ class ZoneWriter:
         """Retourne ``(zone, changed)`` : ``changed`` est vrai si la zone vient
         d'être créée ou si son nom / son type ont été complétés.
 
-        Le nom annoncé par un capteur ne sert qu'à nommer une zone qui n'en a
-        pas encore (création, ou nom provisoire égal au code). Un nom existant
-        (``seed_gridd``, administration) n'est jamais remplacé : les nœuds
-        acoustiques envoient des libellés anglais (« Meeting room ») et les
-        nœuds environnementaux des libellés français, et chaque message
-        renommait la zone.
+        Le nom reçu (nom de référence ``ZoneCatalog`` pour les zones GRIDD) ne
+        remplace qu'un nom provisoire : le code ou sa reformulation
+        (« Meeting room »). Un nom choisi (« Salle de réunion », renommage dans
+        l'administration) n'est jamais remplacé : avant, chaque message
+        renommait la zone selon la langue du capteur.
         """
         zone, created = Zone.objects.get_or_create(
             code=code,
             defaults={"name": name or code, "zone_type": zone_type or ZoneType.OTHER},
         )
         changed_fields = []
-        if name and zone.name == zone.code and name != zone.code:
+        if (
+            name
+            and name != zone.name
+            and ZoneCatalog.is_provisional(zone.name, zone.code)
+            and not ZoneCatalog.is_provisional(name, zone.code)
+        ):
             zone.name = name
             changed_fields.append("name")
         if zone_type and zone.zone_type == ZoneType.OTHER and zone_type != ZoneType.OTHER:
