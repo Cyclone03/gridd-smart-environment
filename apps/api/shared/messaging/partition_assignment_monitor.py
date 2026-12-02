@@ -22,19 +22,27 @@ class PartitionAssignmentMonitor:
     """
 
     METADATA_TIMEOUT_SECONDS = 5.0
+    # Offset logique librdkafka « n messages avant la fin » : OFFSET_TAIL(n) = -2000 - n.
+    OFFSET_TAIL_BASE = -2000
 
-    def __init__(self, name, topics, *, live_edge=False):
+    def __init__(self, name, topics, *, live_edge=False, state_topics=()):
         self._name = name
         self._topics = tuple(topics)
         self._live_edge = live_edge
+        self._state_topics = frozenset(state_topics)
         self._assigned = set()
         self._pending_check = False
 
     def on_assign(self, consumer, partitions):
         if self._live_edge:
-            # Temps réel capteurs : ignorer l'arriéré validé.
+            # Temps réel capteurs : ignorer l'arriéré validé. Pour un capteur
+            # qui ne publie qu'aux changements, le dernier message est l'état
+            # courant : il est relu (enregistrement idempotent).
             for partition in partitions:
-                partition.offset = OFFSET_END
+                if partition.topic in self._state_topics:
+                    partition.offset = self.OFFSET_TAIL_BASE - 1
+                else:
+                    partition.offset = OFFSET_END
         consumer.assign(partitions)
         self._assigned = {(partition.topic, partition.partition) for partition in partitions}
         self._pending_check = True

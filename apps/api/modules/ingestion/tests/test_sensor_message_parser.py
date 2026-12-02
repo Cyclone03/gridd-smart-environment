@@ -167,3 +167,12 @@ class GriddFormatsTests(SimpleTestCase):
         self.assertEqual(reading.observed_at, datetime(2026, 12, 2, 20, 12, 27, 526000, tzinfo=datetime_timezone.utc))
         zone = ZoneResolver(settings.GRIDD_NODE_ZONES).resolve(reading.source_metadata, reading.node_id)
         self.assertEqual(zone.code, "gridd")
+
+
+class IngestionSubscriptionTests(SimpleTestCase):
+    def test_occupancy_topic_resumes_from_its_last_message(self):
+        from django.apps import apps
+
+        subscription = apps.get_app_config("ingestion").subscriptions()[0]
+        self.assertTrue(subscription.start_at_live_edge)
+        self.assertEqual(subscription.state_topics, ("gridd.obs.occupancy.count",))

@@ -22,5 +22,11 @@ class IngestionConfig(ModuleConfig):
                 handler_factory=sensor_reading_consumer,
                 connection="sensors",
                 start_at_live_edge=True,
+                # La caméra ne publie qu'aux changements du nombre de personnes :
+                # sans relire son dernier message, l'occupation restait vide
+                # après chaque redémarrage jusqu'au prochain changement.
+                state_topics=tuple(
+                    topic for topic, metric in Topics.sensors().items() if metric in ("occupancy", "door")
+                ),
             )
         ]

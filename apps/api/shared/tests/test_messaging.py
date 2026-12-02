@@ -317,6 +317,15 @@ class PartitionAssignmentMonitorTests(SimpleTestCase):
         self.assertIs(consumer.assigned, partitions)
         self.assertTrue(all(partition.offset == OFFSET_END for partition in partitions))
 
+    def test_state_topics_resume_from_their_last_message(self):
+        consumer = self.Consumer()
+        partitions = [self.Partition("occupation", 0), self.Partition("capteurs", 0)]
+        PartitionAssignmentMonitor(
+            "ingestion", ("occupation", "capteurs"), live_edge=True, state_topics=("occupation",)
+        ).on_assign(consumer, partitions)
+        self.assertEqual(partitions[0].offset, -2001)  # OFFSET_TAIL(1) : dernier message
+        self.assertEqual(partitions[1].offset, OFFSET_END)
+
     def test_regular_assignment_keeps_committed_offsets(self):
         consumer = self.Consumer()
         partitions = [self.Partition("obs", 0)]

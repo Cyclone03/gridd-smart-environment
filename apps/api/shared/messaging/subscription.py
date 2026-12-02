@@ -15,7 +15,10 @@ class Subscription:
       consommateur (aucun accès base au chargement de Django) ;
     - ``connection`` : connexion Kafka à utiliser (``main`` ou ``sensors``) ;
     - ``start_at_live_edge`` : ignorer l'arriéré et ne lire que les nouveaux
-      messages (temps réel capteurs), sauf ``--replay-backlog``.
+      messages (temps réel capteurs), sauf ``--replay-backlog`` ;
+    - ``state_topics`` : avec ``start_at_live_edge``, topics dont le dernier
+      message est l'état courant (capteur qui ne publie qu'aux changements,
+      comme la caméra d'occupation) : ce dernier message est relu au démarrage.
     """
 
     name: str
@@ -23,3 +26,4 @@ class Subscription:
     handler_factory: Callable[[], MessageHandler]
     connection: str = "main"
     start_at_live_edge: bool = False
+    state_topics: tuple[str, ...] = ()

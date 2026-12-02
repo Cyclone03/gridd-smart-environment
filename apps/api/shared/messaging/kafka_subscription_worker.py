@@ -79,7 +79,9 @@ class KafkaSubscriptionWorker:
         name = self._subscription.name
         topics = list(self._subscription.topics)
         # Attributions journalisées ; partitions lues par un autre membre signalées.
-        monitor = PartitionAssignmentMonitor(name, topics, live_edge=self._live_edge)
+        monitor = PartitionAssignmentMonitor(
+            name, topics, live_edge=self._live_edge, state_topics=self._subscription.state_topics
+        )
         self._consumer.subscribe(topics, on_assign=monitor.on_assign, on_revoke=monitor.on_revoke)
         logger.info("[%s] abonné à %s%s", name, ", ".join(topics), " (temps réel)" if self._live_edge else "")
         try:
