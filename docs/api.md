@@ -416,7 +416,7 @@ Actions acceptées du client :
 | Action | Effet |
 |---|---|
 | `{"action": "snapshot"}` | renvoie `dashboard.snapshot` (bouton « Rafraîchir ») |
-| `{"action": "ping"}` | renvoie `pong` (maintien de la connexion derrière un proxy, toutes les 25 s) |
+| `{"action": "ping"}` | renvoie `pong` et renouvelle l'inscription de la connexion (toutes les 25 s). Sans ping pendant `CHANNEL_GROUP_EXPIRY_SECONDS` (120 s), la connexion ne reçoit plus les diffusions |
 
 ### `/ws/zones/<code>/`
 
