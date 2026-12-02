@@ -4,6 +4,7 @@ from datetime import timedelta
 from numbers import Real
 from uuid import UUID
 
+from modules.realtime.core.services.hvac_estimate_safety import suppress_legacy_unsafe_hvac_values
 from shared.kernel.events import MessageRejected
 from shared.kernel.timestamps import is_aware, parse_datetime, utc_now
 
@@ -101,6 +102,100 @@ class RealtimeRelayService:
             raise MessageRejected("Source invalide pour un instantané météo persisté.")
         payload = self._validated_weather_snapshot(event.payload)
         self._broadcaster.weather_snapshot_created(payload)
+
+    def hvac_energy_estimate_persisted(self, event):
+        if event.source != "database":
+            raise MessageRejected("Source invalide pour une estimation HVAC persistée.")
+        payload = suppress_legacy_unsafe_hvac_values(
+            self._validated_hvac_energy_estimate(event.payload)
+        )
+        self._broadcaster.hvac_energy_estimate_created(payload)
+
+    @classmethod
+    def _validated_hvac_energy_estimate(cls, payload):
+        required = {
+            "hvac_energy_estimate_id",
+            "hvac_energy_estimate_event_id",
+            "zone_code",
+            "generated_at",
+            "calculation_mode",
+            "current_status",
+            "current_missing_inputs",
+            "current",
+            "future_h1_status",
+            "future_h1_missing_inputs",
+            "future_h1",
+            "validation_warnings",
+        }
+        if not isinstance(payload, dict) or required.difference(payload):
+            raise MessageRejected("Payload d'estimation HVAC persistant incomplet.")
+        estimate_id = payload["hvac_energy_estimate_id"]
+        if isinstance(estimate_id, bool) or not isinstance(estimate_id, int) or estimate_id <= 0:
+            raise MessageRejected("hvac_energy_estimate_id doit être un entier positif.")
+        try:
+            event_id = str(UUID(payload["hvac_energy_estimate_event_id"]))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise MessageRejected("hvac_energy_estimate_event_id doit être un UUID valide.") from exc
+        if not isinstance(payload["zone_code"], str) or not payload["zone_code"].strip():
+            raise MessageRejected("zone_code doit être une chaîne non vide.")
+        generated_at = cls._utc_datetime(payload["generated_at"], "generated_at")
+        if payload["calculation_mode"] != "experimental":
+            raise MessageRejected("Le mode d'estimation HVAC doit rester experimental.")
+        for label in ("current", "future_h1"):
+            status = payload[f"{label}_status"]
+            missing = payload[f"{label}_missing_inputs"]
+            result = payload[label]
+            if not isinstance(status, str) or status not in {"estimated", "unavailable"}:
+                raise MessageRejected(f"{label}_status invalide.")
+            if not isinstance(missing, list) or not all(
+                isinstance(item, str) and item for item in missing
+            ):
+                raise MessageRejected(f"{label}_missing_inputs invalide.")
+            if status == "estimated" and (missing or not isinstance(result, dict)):
+                raise MessageRejected(f"{label} ne respecte pas son statut.")
+            if status == "estimated":
+                cls._validated_hvac_values(result, label)
+            if status == "unavailable" and (result is not None or not missing):
+                raise MessageRejected(f"{label} ne respecte pas son statut.")
+        warnings = payload["validation_warnings"]
+        if not isinstance(warnings, list) or not all(isinstance(item, str) for item in warnings):
+            raise MessageRejected("validation_warnings doit être une liste.")
+        return {
+            **payload,
+            "hvac_energy_estimate_event_id": event_id,
+            "generated_at": generated_at.isoformat(),
+        }
+
+    @classmethod
+    def _validated_hvac_values(cls, values, label):
+        required = {
+            "estimated_power_kw",
+            "estimated_energy_kwh",
+            "duration_hours",
+            "indoor_wet_bulb_temperature_c",
+            "indoor_wet_bulb_temperature_f",
+            "outdoor_dry_bulb_temperature_f",
+            "occupancy",
+            "weather_at",
+        }
+        if required.difference(values):
+            raise MessageRejected(f"{label} ne respecte pas le contrat d'estimation HVAC.")
+        numeric = {
+            key: cls._finite_number(values[key], f"{label}.{key}")
+            for key in required - {"weather_at"}
+        }
+        if numeric["duration_hours"] <= 0 or numeric["occupancy"] < 0:
+            raise MessageRejected(f"{label} contient une durée ou une occupation invalide.")
+        if not isinstance(values["weather_at"], str):
+            raise MessageRejected(f"{label}.weather_at doit être une date ISO 8601.")
+        cls._utc_datetime(values["weather_at"], f"{label}.weather_at")
+        if not math.isclose(
+            numeric["estimated_energy_kwh"],
+            numeric["estimated_power_kw"] * numeric["duration_hours"],
+            rel_tol=1e-9,
+            abs_tol=1e-9,
+        ):
+            raise MessageRejected(f"{label} ne respecte pas énergie = puissance × durée.")
 
     @classmethod
     def _validated_weather_snapshot(cls, payload):

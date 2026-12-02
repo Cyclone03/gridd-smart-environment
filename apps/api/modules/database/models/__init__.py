@@ -14,6 +14,7 @@ from .comfort_assessment import ComfortAssessment
 from .comfort_profile import ComfortProfile
 from .energy_estimate import EnergyEstimate
 from .energy_profile import EnergyProfile
+from .hvac_energy_estimate import HVACEnergyEstimate
 from .observation import Observation
 from .sensor import Sensor
 from .threshold_profile import ThresholdProfile
@@ -29,6 +30,7 @@ __all__ = [
     "ClimatePrediction",
     "EnergyEstimate",
     "EnergyProfile",
+    "HVACEnergyEstimate",
     "Observation",
     "Sensor",
     "ThresholdProfile",

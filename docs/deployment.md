@@ -70,8 +70,8 @@ environnement partagé, avec l'autorisation nécessaire.
 | Service | Rôle | Notes |
 |---|---|---|
 | `api` | Daphne (ASGI) : REST, WebSocket, admin | santé `GET /api/health/`; monte le certificat capteur; pas de migrations automatiques |
-| `kafka-consumer` | `manage.py run_consumers` | modules `ingestion`, `database`, `alarms`, `realtime`; monte le certificat capteur depuis `apps/api/secrets/` |
-| `ai-prediction` | `manage.py run_ai_predictions` (image `ia`) | module `ia` : lit la base, appelle Open-Meteo, publie sur le bus interne (`EVENT_BUS=kafka` forcé) ; persisté par `kafka-consumer` ; volume `ai-prediction-state` **obligatoire** ; santé `manage.py ai_prediction_healthcheck` |
+| `kafka-consumer` | `manage.py run_consumers` | modules `ingestion`, `database`, `alarms`, `realtime`, `energy`; monte le certificat capteur depuis `apps/api/secrets/` |
+| `ai-prediction` | `manage.py run_ai_predictions` (image `ia`) | module `ia` : lit la base, appelle Open-Meteo, publie sur le bus interne (`EVENT_BUS=kafka` forc?) ; persist? par `kafka-consumer` ; volume `ai-prediction-state` **obligatoire** ; sant? `manage.py ai_prediction_healthcheck` |
 | PostgreSQL, Redis, Kafka | Dépendances externes | aucun de ces services n'est défini dans ce Compose |
 
 Les deux images sont construites depuis `apps/api` avec `docker/Dockerfile` :

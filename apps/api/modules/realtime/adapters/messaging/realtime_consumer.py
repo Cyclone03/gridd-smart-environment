@@ -15,6 +15,7 @@ class RealtimeConsumer(EventHandler):
             EventTypes.OBSERVATION_PERSISTED: lambda event: self._relay.observation_persisted(event.payload),
             EventTypes.CLIMATE_PREDICTION_PERSISTED: self._relay.climate_prediction_persisted,
             EventTypes.WEATHER_SNAPSHOT_PERSISTED: self._relay.weather_snapshot_persisted,
+            EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED: self._relay.hvac_energy_estimate_persisted,
             EventTypes.ALERTS_CHANGED: lambda event: self._relay.alerts_changed(),
             EventTypes.ZONES_CHANGED: lambda event: self._relay.zones_changed(),
         }

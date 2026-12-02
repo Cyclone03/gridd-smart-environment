@@ -15,7 +15,7 @@ Topics et événements : [`docs/events.md`](../../docs/events.md).
 | Processus | Commande | Rôle |
 |---|---|---|
 | Serveur ASGI | `daphne config.asgi:application` (ou `manage.py runserver`) | API REST, WebSocket, admin |
-| Consommateurs | `manage.py run_consumers [--module …]` | Modules `ingestion`, `database`, `alarms`, `realtime` (avec `EVENT_BUS=kafka`) |
+| Consommateurs | `manage.py run_consumers [--module …]` | Modules `ingestion`, `database`, `alarms`, `realtime`, `energy` (avec `EVENT_BUS=kafka`) |
 | Simulateur | `manage.py simulate_gridd --interval 30` | Mesures de démonstration sur les topics capteurs |
 | Kafka | — | Bus d'événements entre modules |
 | PostgreSQL | — | Stockage (écrit uniquement par `database`) |

@@ -1,5 +1,6 @@
 from django.utils import timezone
 
+from modules.realtime.core.services.hvac_estimate_safety import suppress_legacy_unsafe_hvac_values
 from shared.kernel.metrics import MetricCatalog
 
 
@@ -64,6 +65,22 @@ class DashboardPayloadMapper:
             "resolution": alert.resolution,
             "active": alert.active,
         }
+
+    def hvac_energy_estimate(self, estimate) -> dict:
+        return suppress_legacy_unsafe_hvac_values({
+            "hvac_energy_estimate_id": estimate.pk,
+            "hvac_energy_estimate_event_id": str(estimate.event_id),
+            "zone_code": estimate.zone.code,
+            "generated_at": self._instant(estimate.generated_at),
+            "calculation_mode": estimate.calculation_mode,
+            "current_status": estimate.current_status,
+            "current_missing_inputs": estimate.current_missing_inputs,
+            "current": estimate.current,
+            "future_h1_status": estimate.future_h1_status,
+            "future_h1_missing_inputs": estimate.future_h1_missing_inputs,
+            "future_h1": estimate.future_h1,
+            "validation_warnings": estimate.validation_warnings,
+        })
 
     def _profile(self, zone):
         try:

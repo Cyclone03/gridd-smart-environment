@@ -23,6 +23,9 @@ class RecordingBroadcaster:
     def weather_snapshot_created(self, payload):
         self.calls.append(("weather", payload))
 
+    def hvac_energy_estimate_created(self, payload):
+        self.calls.append(("hvac_energy_estimate", payload))
+
     def alerts_changed(self, payload):
         self.calls.append(("alerts", payload))
 
@@ -71,6 +74,23 @@ class RealtimeConsumerTests(SimpleTestCase):
             "forecast_h1_at": "2026-11-15T19:00:00+00:00",
             "forecast_h1_temperature_c": 19.0,
             "forecast_h1_relative_humidity_percent": 57.0,
+        }
+
+    @staticmethod
+    def hvac_energy_estimate_payload(zone_code="open-workspace"):
+        return {
+            "hvac_energy_estimate_id": 25,
+            "hvac_energy_estimate_event_id": "9e94d913-9560-4b10-8f37-74675555bb00",
+            "zone_code": zone_code,
+            "generated_at": "2026-11-15T18:00:00+00:00",
+            "calculation_mode": "experimental",
+            "current_status": "unavailable",
+            "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+            "current": None,
+            "future_h1_status": "unavailable",
+            "future_h1_missing_inputs": ["indoor_h1_prediction"],
+            "future_h1": None,
+            "validation_warnings": ["estimate_is_experimental"],
         }
 
     def deliver(self, consumer, *events):
@@ -129,6 +149,103 @@ class RealtimeConsumerTests(SimpleTestCase):
             ),
         )
         self.assertEqual(broadcaster.calls, [("weather", payload)])
+
+    def test_persisted_hvac_estimate_is_validated_and_routed(self):
+        payload = self.hvac_energy_estimate_payload("salle-cours")
+        broadcaster = RecordingBroadcaster()
+        self.deliver(
+            RealtimeConsumer(broadcaster, StubSnapshots()),
+            Event(
+                type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+                payload=payload,
+                source="database",
+            ),
+        )
+        self.assertEqual(broadcaster.calls, [("hvac_energy_estimate", payload)])
+
+    def test_legacy_hvac_values_with_unresolved_pdf_units_are_suppressed(self):
+        payload = {
+            **self.hvac_energy_estimate_payload(),
+            "current_status": "estimated",
+            "current_missing_inputs": [],
+            "current": {
+                "estimated_power_kw": 3848565.2,
+                "estimated_energy_kwh": 3848565.2,
+                "duration_hours": 1.0,
+                "indoor_wet_bulb_temperature_c": 15.4,
+                "indoor_wet_bulb_temperature_f": 59.7,
+                "outdoor_dry_bulb_temperature_f": 51.8,
+                "occupancy": 2.0,
+                "weather_at": "2026-11-15T18:00:00+00:00",
+            },
+            "future_h1_status": "estimated",
+            "future_h1_missing_inputs": [],
+            "future_h1": {
+                "estimated_power_kw": 3848559.6,
+                "estimated_energy_kwh": 3848559.6,
+                "duration_hours": 1.0,
+                "indoor_wet_bulb_temperature_c": 16.0,
+                "indoor_wet_bulb_temperature_f": 60.8,
+                "outdoor_dry_bulb_temperature_f": 53.6,
+                "occupancy": 2.0,
+                "weather_at": "2026-11-15T19:00:00+00:00",
+            },
+            "validation_warnings": [
+                "fan_power_formula_conflicts_with_the_documented_specific_power",
+                "hvac_power_units_require_equipment_owner_confirmation",
+            ],
+        }
+        broadcaster = RecordingBroadcaster()
+        self.deliver(
+            RealtimeConsumer(broadcaster, StubSnapshots()),
+            Event(
+                type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+                payload=payload,
+                source="database",
+            ),
+        )
+
+        sanitized = broadcaster.calls[0][1]
+        self.assertEqual(sanitized["current_status"], "unavailable")
+        self.assertIsNone(sanitized["current"])
+        self.assertIn(
+            "official_pdf_power_units_unresolved",
+            sanitized["current_missing_inputs"],
+        )
+        self.assertEqual(sanitized["future_h1_status"], "unavailable")
+        self.assertIsNone(sanitized["future_h1"])
+
+    def test_invalid_or_untrusted_hvac_estimates_are_rejected(self):
+        payload = self.hvac_energy_estimate_payload()
+        broadcaster = RecordingBroadcaster()
+        consumer = RealtimeConsumer(broadcaster, StubSnapshots())
+        invalid = [
+            {**payload, "calculation_mode": "operational"},
+            {**payload, "zone_code": ""},
+            {**payload, "current_status": "estimated"},
+            {**payload, "current_missing_inputs": []},
+        ]
+        for candidate in invalid:
+            with self.subTest(payload=candidate):
+                with self.assertRaises(MessageRejected):
+                    self.deliver(
+                        consumer,
+                        Event(
+                            type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+                            payload=candidate,
+                            source="database",
+                        ),
+                    )
+        with self.assertRaises(MessageRejected):
+            self.deliver(
+                consumer,
+                Event(
+                    type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+                    payload=payload,
+                    source="untrusted",
+                ),
+            )
+        self.assertEqual(broadcaster.calls, [])
 
     def test_invalid_weather_snapshots_are_rejected_without_diffusion(self):
         invalid_payloads = [
@@ -293,6 +410,15 @@ class ObservationBatchingTests(SimpleTestCase):
 
 
 class RealtimeBroadcasterTests(SimpleTestCase):
+    def test_hvac_energy_estimate_is_sent_to_dashboard_and_its_zone(self):
+        payload = RealtimeConsumerTests.hvac_energy_estimate_payload("salle-cours")
+        with patch.object(RealtimeBroadcaster, "_send") as send:
+            RealtimeBroadcaster().hvac_energy_estimate_created(payload)
+        send.assert_called_once_with(
+            [RealtimeGroups.DASHBOARD, RealtimeGroups.zone("salle-cours")],
+            {"type": "hvac_energy_estimate.created", "payload": payload},
+        )
+
     def test_weather_snapshot_is_sent_only_to_dashboard(self):
         payload = RealtimeConsumerTests.weather_payload()
         with patch.object(RealtimeBroadcaster, "_send") as send:

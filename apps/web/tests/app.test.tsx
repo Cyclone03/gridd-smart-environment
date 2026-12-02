@@ -16,6 +16,14 @@ describe("routes et vues principales", () => {
     expect(screen.getByText("20 % de la capacité")).toBeInTheDocument();
     expect(screen.queryByText("Confort thermique")).not.toBeInTheDocument();
     expect(screen.queryByText("Énergie estimée (24 h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nombre de personnes dans le GRIDD")).not.toBeInTheDocument();
+    expect(screen.queryByText("Taux d'occupation")).not.toBeInTheDocument();
+    const currentEnergyCard = screen.getByText("HVAC — conditions actuelles").closest(".summary-card")?.textContent ?? "";
+    const futureEnergyCard = screen.getByText("HVAC — prévision H+1").closest(".summary-card")?.textContent ?? "";
+    expect(currentEnergyCard).toContain("—");
+    expect(futureEnergyCard).toContain("—");
+    expect(currentEnergyCard).not.toContain("kWh");
+    expect(futureEnergyCard).not.toContain("kWh");
     expect(screen.queryByRole("link", { name: "Confort" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Énergie" })).not.toBeInTheDocument();
     expect(document.title).toBe("Vue d'ensemble · GRIDD");

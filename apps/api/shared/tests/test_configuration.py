@@ -46,11 +46,13 @@ class SubscriptionRegistryTests(SimpleTestCase):
         subscriptions = {item.name: item for item in SubscriptionRegistry().all()}
         self.assertEqual(
             set(subscriptions),
-            {"database", "database-commands", "ingestion", "alarms", "realtime"},
+            {"database", "database-commands", "ingestion", "alarms", "realtime", "energy"},
         )
         self.assertTrue(subscriptions["ingestion"].start_at_live_edge)
         self.assertEqual(subscriptions["ingestion"].connection, "sensors")
-        self.assertFalse(any("comfort" in topic or "energy" in topic for topic in Topics.internal()))
+        self.assertFalse(any("comfort" in topic for topic in Topics.internal()))
+        self.assertIn(Topics.hvac_energy_estimates(), Topics.internal())
+        self.assertEqual(subscriptions["energy"].topics, (Topics.database_events(),))
         with self.assertRaises(ValueError):
             SubscriptionRegistry().select(["inconnu"])
 

@@ -11,6 +11,9 @@ class EventTypes:
     CLIMATE_PREDICTION_GENERATED = "climate_prediction.generated"
     WEATHER_SNAPSHOT_GENERATED = "weather_snapshot.generated"
 
+    # energy → database (topic energy.events)
+    HVAC_ENERGY_ESTIMATE_GENERATED = "hvac_energy_estimate.generated"
+
     # alarms → database (topic alarms.events)
     ALERT_RAISED = "alert.raised"
     ALERT_RESOLVED = "alert.resolved"
@@ -27,6 +30,7 @@ class EventTypes:
     OBSERVATION_PERSISTED = "observation.persisted"
     CLIMATE_PREDICTION_PERSISTED = "climate_prediction.persisted"
     WEATHER_SNAPSHOT_PERSISTED = "weather_snapshot.persisted"
+    HVAC_ENERGY_ESTIMATE_PERSISTED = "hvac_energy_estimate.persisted"
     ALERTS_CHANGED = "alerts.changed"
     ZONES_CHANGED = "zones.changed"
     ALARM_RULE_CHANGED = "alarm_rule.changed"

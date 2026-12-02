@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.db.models import F, Prefetch
 from django.utils import timezone
 
-from modules.database.models import Alert, Observation, Sensor, Zone
+from modules.database.models import Alert, HVACEnergyEstimate, Observation, Sensor, Zone
 from shared.kernel.metrics import MetricCatalog
 
 
@@ -42,6 +42,17 @@ class DashboardRepository:
                 if observation is not None:
                     latest.append(observation)
         return sorted(latest, key=lambda item: item.observed_at or item.received_at, reverse=True)
+
+    def latest_hvac_energy_estimates(self, zones):
+        zone_ids = [zone.pk for zone in zones]
+        latest = {}
+        for estimate in (
+            HVACEnergyEstimate.objects.filter(zone_id__in=zone_ids)
+            .select_related("zone")
+            .order_by("zone_id", "-generated_at", "-pk")
+        ):
+            latest.setdefault(estimate.zone_id, estimate)
+        return list(latest.values())
 
     def active_alerts(self, limit):
         return list(

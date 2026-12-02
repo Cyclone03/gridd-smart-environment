@@ -1,14 +1,18 @@
 from datetime import timedelta
 
 from asgiref.sync import async_to_sync
+from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
-from modules.database.models import Alert, Observation, Sensor, Zone
+from modules.database.models import Alert, HVACEnergyEstimate, Observation, Sensor, Zone
 from modules.realtime.adapters.websocket.routing import websocket_urlpatterns
+from modules.realtime.composition import dashboard_snapshot_service, realtime_consumer
+from shared.kernel.events import EventTypes
+from shared.messaging import Event, InboundMessage
 
 IN_MEMORY_LAYER = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
@@ -137,3 +141,99 @@ class DashboardWebSocketTests(TransactionTestCase):
             weather_snapshot,
             {"event": "weather_snapshot.created", "data": weather},
         )
+
+    def test_persisted_hvac_estimate_reaches_dashboard_websocket_with_current_and_h1(self):
+        generated_at = timezone.now().isoformat()
+        current = {
+            "estimated_power_kw": 2.4,
+            "estimated_energy_kwh": 2.4,
+            "duration_hours": 1.0,
+            "indoor_wet_bulb_temperature_c": 16.0,
+            "indoor_wet_bulb_temperature_f": 60.8,
+            "outdoor_dry_bulb_temperature_f": 32.0,
+            "occupancy": 2.0,
+            "weather_at": generated_at,
+        }
+        future_h1 = {
+            **current,
+            "estimated_power_kw": 2.8,
+            "estimated_energy_kwh": 2.8,
+            "outdoor_dry_bulb_temperature_f": 35.6,
+        }
+        payload = {
+            "hvac_energy_estimate_id": 25,
+            "hvac_energy_estimate_event_id": "9e94d913-9560-4b10-8f37-74675555bb00",
+            "zone_code": "open-workspace",
+            "generated_at": generated_at,
+            "calculation_mode": "experimental",
+            "current_status": "estimated",
+            "current_missing_inputs": [],
+            "current": current,
+            "future_h1_status": "estimated",
+            "future_h1_missing_inputs": [],
+            "future_h1": future_h1,
+            "validation_warnings": ["estimate_is_experimental"],
+        }
+        event = Event(
+            type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+            payload=payload,
+            source="database",
+        )
+
+        async def scenario():
+            communicator = await self.connect()
+            await communicator.receive_json_from(timeout=5)  # instantané
+            await sync_to_async(realtime_consumer().handle)(
+                InboundMessage(
+                    topic="gridd.backend.database.events",
+                    value=event.encode(),
+                )
+            )
+            message = await communicator.receive_json_from(timeout=5)
+            await communicator.disconnect()
+            return message
+
+        message = async_to_sync(scenario)()
+        self.assertEqual(
+            message,
+            {"event": "hvac_energy_estimate.created", "data": payload},
+        )
+        self.assertEqual(message["data"]["current"]["estimated_energy_kwh"], 2.4)
+        self.assertEqual(message["data"]["future_h1"]["estimated_energy_kwh"], 2.8)
+
+    def test_dashboard_snapshot_hides_legacy_estimates_with_unresolved_pdf_units(self):
+        now = timezone.now()
+        unsafe_values = {
+            "estimated_power_kw": 3848565.2,
+            "estimated_energy_kwh": 3848565.2,
+            "duration_hours": 1.0,
+            "indoor_wet_bulb_temperature_c": 15.4,
+            "indoor_wet_bulb_temperature_f": 59.7,
+            "outdoor_dry_bulb_temperature_f": 51.8,
+            "occupancy": 2.0,
+            "weather_at": now.isoformat(),
+        }
+        estimate = HVACEnergyEstimate.objects.create(
+            event_id="9e94d913-9560-4b10-8f37-74675555bb00",
+            zone=self.zone,
+            generated_at=now,
+            calculation_mode="experimental",
+            current_status="estimated",
+            current_missing_inputs=[],
+            current=unsafe_values,
+            future_h1_status="estimated",
+            future_h1_missing_inputs=[],
+            future_h1=unsafe_values,
+            validation_warnings=[
+                "fan_power_formula_conflicts_with_the_documented_specific_power",
+                "hvac_power_units_require_equipment_owner_confirmation",
+            ],
+        )
+
+        payload = dashboard_snapshot_service().snapshot()["hvac_energy_estimates"][0]
+
+        self.assertEqual(payload["hvac_energy_estimate_id"], estimate.pk)
+        self.assertEqual(payload["current_status"], "unavailable")
+        self.assertIsNone(payload["current"])
+        self.assertEqual(payload["future_h1_status"], "unavailable")
+        self.assertIsNone(payload["future_h1"])

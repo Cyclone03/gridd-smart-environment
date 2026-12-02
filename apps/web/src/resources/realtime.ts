@@ -3,9 +3,14 @@ import type { Observation } from "./observation";
 import type { Zone } from "./zone";
 import { parseClimatePredictionData, type ClimatePrediction } from "./climatePrediction";
 import { parseWeatherSnapshotData, type WeatherSnapshot } from "./weatherSnapshot";
+import {
+  parseHVACEnergyEstimateData,
+  type HVACEnergyEstimate,
+} from "./hvacEnergyEstimate";
 
 export type { ClimatePrediction } from "./climatePrediction";
 export type { WeatherSnapshot } from "./weatherSnapshot";
+export type { HVACEnergyEstimate } from "./hvacEnergyEstimate";
 
 /**
  * Messages échangés sur le WebSocket `/ws/dashboard/` (voir docs/api.md).
@@ -27,6 +32,7 @@ export interface DashboardSnapshot {
   zones: Zone[];
   latest: Observation[];
   alerts: AlertsState;
+  hvac_energy_estimates?: HVACEnergyEstimate[];
 }
 
 /** Messages reçus du serveur. */
@@ -36,6 +42,7 @@ export type RealtimeMessage =
   | { event: "observation.created"; data: Observation }
   | { event: "climate_prediction.created"; data: ClimatePrediction }
   | { event: "weather_snapshot.created"; data: WeatherSnapshot }
+  | { event: "hvac_energy_estimate.created"; data: HVACEnergyEstimate }
   /** Lot de mesures (une seule diffusion par lot traité côté serveur). */
   | { event: "observations.created"; data: Observation[] }
   | { event: "alerts.changed"; data: AlertsState }
@@ -69,19 +76,37 @@ export function parseRealtimeMessage(raw: string): RealtimeMessage | null {
       const snapshot = parseWeatherSnapshotData(data);
       return snapshot ? { event: "weather_snapshot.created", data: snapshot } : null;
     }
+    case "hvac_energy_estimate.created": {
+      const estimate = parseHVACEnergyEstimateData(data);
+      return estimate ? { event: "hvac_energy_estimate.created", data: estimate } : null;
+    }
     case "observations.created":
       return Array.isArray(data) ? { event: "observations.created", data: data as Observation[] } : null;
     case "alerts.changed":
       return isAlertsState(data) ? { event: "alerts.changed", data } : null;
     case "zones.changed":
       return Array.isArray(data) ? { event: "zones.changed", data: data as Zone[] } : null;
-    case "dashboard.snapshot":
-      return isObject(data) &&
-        Array.isArray((data as DashboardSnapshot).zones) &&
-        Array.isArray((data as DashboardSnapshot).latest) &&
-        isAlertsState((data as DashboardSnapshot).alerts)
-        ? { event: "dashboard.snapshot", data: data as DashboardSnapshot }
-        : null;
+    case "dashboard.snapshot": {
+      if (
+        !isObject(data) ||
+        !Array.isArray((data as DashboardSnapshot).zones) ||
+        !Array.isArray((data as DashboardSnapshot).latest) ||
+        !isAlertsState((data as DashboardSnapshot).alerts)
+      ) {
+        return null;
+      }
+      const estimates = (data as DashboardSnapshot).hvac_energy_estimates;
+      if (estimates !== undefined && !Array.isArray(estimates)) return null;
+      const parsedEstimates = estimates?.map(parseHVACEnergyEstimateData);
+      if (parsedEstimates?.some((estimate) => estimate === null)) return null;
+      return {
+        event: "dashboard.snapshot",
+        data: {
+          ...(data as DashboardSnapshot),
+          hvac_energy_estimates: (parsedEstimates ?? []) as HVACEnergyEstimate[],
+        },
+      };
+    }
     case "dashboard.error":
       return {
         event: "dashboard.error",

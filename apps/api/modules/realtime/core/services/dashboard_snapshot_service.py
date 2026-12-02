@@ -25,6 +25,10 @@ class DashboardSnapshotService:
         return {
             "zones": [self._mapper.zone(zone) for zone in zones],
             "latest": [self._mapper.observation(item) for item in self._repository.latest_observations(zones)],
+            "hvac_energy_estimates": [
+                self._mapper.hvac_energy_estimate(item)
+                for item in self._repository.latest_hvac_energy_estimates(zones)
+            ],
             "alerts": self.alerts(),
         }
 

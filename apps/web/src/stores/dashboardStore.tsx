@@ -19,6 +19,10 @@ import {
 } from "../resources/climatePrediction";
 import type { Observation } from "../resources/observation";
 import type { AlertsState } from "../resources/realtime";
+import {
+  mergeLatestHVACEnergyEstimate,
+  type HVACEnergyEstimate,
+} from "../resources/hvacEnergyEstimate";
 import { mergeLatestWeatherSnapshot, type WeatherSnapshot } from "../resources/weatherSnapshot";
 import type { Zone } from "../resources/zone";
 import { fetchLatestClimatePredictions } from "../services/climatePredictionService";
@@ -43,6 +47,8 @@ interface DashboardContextValue {
   weatherSnapshotLoading: boolean;
   weatherSnapshotError: string | null;
   weatherSnapshotDataInvalid: boolean;
+  hvacEnergyEstimates: ReadonlyMap<string, HVACEnergyEstimate>;
+  hvacEnergyEstimateDataInvalid: boolean;
   /** Alertes actives. */
   alerts: Alert[];
   /** Alertes résolues récentes (page Alertes). */
@@ -88,6 +94,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [weatherSnapshotLoading, setWeatherSnapshotLoading] = useState(true);
   const [weatherSnapshotError, setWeatherSnapshotError] = useState<string | null>(null);
   const [weatherSnapshotDataInvalid, setWeatherSnapshotDataInvalid] = useState(false);
+  const [hvacEnergyEstimates, setHVACEnergyEstimates] = useState<
+    ReadonlyMap<string, HVACEnergyEstimate>
+  >(() => new Map());
+  const [hvacEnergyEstimateDataInvalid, setHVACEnergyEstimateDataInvalid] = useState(false);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [alertHistory, setAlertHistory] = useState<Alert[]>([]);
   const [alertHistoryDays, setAlertHistoryDays] = useState(ALERT_HISTORY_DAYS);
@@ -195,6 +205,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         zonesRef.current = snapshot.zones;
         setZones(snapshot.zones);
         setLatest(latestByZone(snapshot.latest, snapshot.zones));
+        setHVACEnergyEstimates(
+          (snapshot.hvac_energy_estimates ?? []).reduce(
+            mergeLatestHVACEnergyEstimate,
+            new Map<string, HVACEnergyEstimate>(),
+          ),
+        );
+        setHVACEnergyEstimateDataInvalid(false);
         applyAlerts(snapshot.alerts);
         setLastUpdate(newestTimestamp(snapshot.latest));
         setServerError(null);
@@ -216,6 +233,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setWeatherSnapshotError(null);
       },
       onInvalidWeatherSnapshot: () => setWeatherSnapshotDataInvalid(true),
+      onHVACEnergyEstimate: (estimate) => {
+        setHVACEnergyEstimates((current) => mergeLatestHVACEnergyEstimate(current, estimate));
+        setHVACEnergyEstimateDataInvalid(false);
+      },
+      onInvalidHVACEnergyEstimate: () => setHVACEnergyEstimateDataInvalid(true),
       onAlerts: applyAlerts,
       onZones: (next) => {
         zonesRef.current = next;
@@ -282,6 +304,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       weatherSnapshotLoading,
       weatherSnapshotError,
       weatherSnapshotDataInvalid,
+      hvacEnergyEstimates,
+      hvacEnergyEstimateDataInvalid,
       alerts,
       alertHistory,
       alertHistoryDays,
@@ -307,6 +331,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       weatherSnapshotLoading,
       weatherSnapshotError,
       weatherSnapshotDataInvalid,
+      hvacEnergyEstimates,
+      hvacEnergyEstimateDataInvalid,
       alerts,
       alertHistory,
       alertHistoryDays,

@@ -9,6 +9,7 @@ from modules.database.adapters.persistence.alert_writer import AlertWriter
 from modules.database.adapters.persistence.climate_prediction_writer import ClimatePredictionWriter
 from modules.database.adapters.persistence.django_unit_of_work import DjangoUnitOfWork
 from modules.database.adapters.persistence.observation_payload_mapper import ObservationPayloadMapper
+from modules.database.adapters.persistence.hvac_energy_estimate_writer import HVACEnergyEstimateWriter
 from modules.database.adapters.persistence.observation_writer import ObservationWriter
 from modules.database.adapters.persistence.sensor_writer import SensorWriter
 from modules.database.adapters.persistence.weather_snapshot_writer import WeatherSnapshotWriter
@@ -16,6 +17,7 @@ from modules.database.adapters.persistence.zone_writer import ZoneWriter
 from modules.database.core.services.alarm_rule_persistence_service import AlarmRulePersistenceService
 from modules.database.core.services.alert_persistence_service import AlertPersistenceService
 from modules.database.core.services.climate_prediction_persistence_service import ClimatePredictionPersistenceService
+from modules.database.core.services.hvac_energy_estimate_persistence_service import HVACEnergyEstimatePersistenceService
 from modules.database.core.services.observation_persistence_service import ObservationPersistenceService
 from modules.database.core.services.weather_snapshot_persistence_service import WeatherSnapshotPersistenceService
 from shared.caching.local_cache import LocalCache
@@ -54,6 +56,9 @@ def persistence_consumer(publisher=None) -> PersistenceConsumer:
             unit_of_work=unit_of_work,
             snapshot_writer=WeatherSnapshotWriter(),
             producer=producer,
+        ),
+        hvac_energy_estimates=HVACEnergyEstimatePersistenceService(
+            unit_of_work=unit_of_work, zone_writer=zone_writer, writer=HVACEnergyEstimateWriter(), producer=producer,
         ),
         rules=AlarmRulePersistenceService(unit_of_work=unit_of_work, rule_writer=AlarmRuleWriter(), producer=producer),
         replies=CommandReplyProducer(publisher),

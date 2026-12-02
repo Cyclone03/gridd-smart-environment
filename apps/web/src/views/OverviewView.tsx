@@ -1,4 +1,4 @@
-import { Activity, Building2, Droplets, Thermometer, Users, Volume2 } from "lucide-react";
+import { Activity, Building2, Clock3, Droplets, Thermometer, Users, Volume2, Zap } from "lucide-react";
 import { SummaryCard } from "../components/common/SummaryCard";
 import { ClimatePredictions } from "../components/dashboard/ClimatePredictions";
 import { useNow } from "../composables/useNow";
@@ -11,7 +11,13 @@ import { averageLatest, isFresh, readingKey, totalLatest } from "../utils/observ
 
 /** Vue d'ensemble : synthèse des dernières mesures de tous les espaces. */
 export function OverviewView() {
-  const { zones, latest, lastUpdate } = useDashboard();
+  const {
+    zones,
+    latest,
+    lastUpdate,
+    hvacEnergyEstimates,
+    hvacEnergyEstimateDataInvalid,
+  } = useDashboard();
   const now = useNow();
   const visibleZones = zones.filter((zone) => zone.metrics.some(isDisplayMetric));
   // Seules les mesures à jour entrent dans les moyennes.
@@ -21,6 +27,26 @@ export function OverviewView() {
   // Personnes présentes : somme des comptages à jour (caméra du laboratoire).
   const occupancy = totalLatest(visibleZones, latest, "occupancy", now);
   const coverage = (stat: { count: number; expected: number }) => `${stat.count}/${stat.expected} espaces à jour`;
+  const hvacTotals = (variant: "current" | "future_h1") => {
+    const values = visibleZones.map((zone) => hvacEnergyEstimates.get(zone.code)?.[variant]);
+    const available = values.filter((value) => value != null);
+    return {
+      count: available.length,
+      expected: visibleZones.length,
+      total:
+        visibleZones.length > 0 && available.length === visibleZones.length
+          ? available.reduce((sum, value) => sum + value.estimated_energy_kwh, 0)
+          : null,
+    };
+  };
+  const currentHVAC = hvacTotals("current");
+  const futureHVAC = hvacTotals("future_h1");
+  const hvacValue = (total: number | null) =>
+    total == null ? "—" : `${total.toLocaleString("fr-CA", { maximumFractionDigits: 2 })} kWh`;
+  const hvacDetail = (total: { count: number; expected: number }) =>
+    total.count === total.expected && total.expected > 0
+      ? `Σ ${total.count} zones · équiv. 1 h · expérimental, non mesuré`
+      : `${total.count}/${total.expected} zones calculables · données ou paramètres manquants`;
 
   return (
     <main className="dashboard">
@@ -80,6 +106,22 @@ export function OverviewView() {
           detail={`${coverage(sound)} · indicatif`}
           icon={Volume2}
           tone="violet"
+        />
+      </section>
+      <section className="summary-grid three-columns" aria-label="Estimations énergétiques HVAC">
+        <SummaryCard
+          label="HVAC — conditions actuelles"
+          value={hvacValue(currentHVAC.total)}
+          detail={`${hvacDetail(currentHVAC)}${hvacEnergyEstimateDataInvalid ? " · données invalides reçues" : ""}`}
+          icon={Zap}
+          tone="amber"
+        />
+        <SummaryCard
+          label="HVAC — prévision H+1"
+          value={hvacValue(futureHVAC.total)}
+          detail={`${hvacDetail(futureHVAC)}${hvacEnergyEstimateDataInvalid ? " · données invalides reçues" : ""}`}
+          icon={Clock3}
+          tone="blue"
         />
       </section>
       <section className="availability-card">
