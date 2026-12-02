@@ -236,3 +236,39 @@ class DashboardWebSocketTests(TransactionTestCase):
         self.assertIsNone(payload["current"])
         self.assertEqual(payload["future_h1_status"], "unavailable")
         self.assertIsNone(payload["future_h1"])
+
+
+class SharedSnapshotTests(TransactionTestCase):
+    """Des connexions simultanées partagent un seul calcul d'instantané."""
+
+    def test_concurrent_connections_share_one_snapshot_computation(self):
+        import asyncio
+        from unittest import mock
+
+        from modules.realtime.adapters.websocket.dashboard_websocket import DashboardWebSocket
+
+        calls = []
+
+        def slow_snapshot():
+            import time
+
+            calls.append(1)
+            time.sleep(0.2)
+            return {"zones": [], "latest": [], "hvac_energy_estimates": [], "alerts": {}}
+
+        async def scenario():
+            communicators = [
+                WebsocketCommunicator(URLRouter(websocket_urlpatterns), "/ws/dashboard/") for _ in range(3)
+            ]
+            await asyncio.gather(*(communicator.connect() for communicator in communicators))
+            events = []
+            for communicator in communicators:
+                await communicator.receive_json_from()  # realtime.connected
+                events.append(await communicator.receive_json_from(timeout=5))
+                await communicator.disconnect()
+            return events
+
+        with mock.patch.object(DashboardWebSocket, "build_snapshot", staticmethod(slow_snapshot)):
+            events = async_to_sync(scenario)()
+        self.assertEqual([event["event"] for event in events], ["dashboard.snapshot"] * 3)
+        self.assertEqual(len(calls), 1)

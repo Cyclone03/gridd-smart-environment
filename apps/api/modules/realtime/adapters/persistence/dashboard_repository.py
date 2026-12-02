@@ -35,7 +35,7 @@ class DashboardRepository:
         """
         latest = []
         for zone in zones:
-            for metric in MetricCatalog.keys():
+            for metric in self._metrics_of(zone):
                 observations = Observation.objects.filter(zone=zone, type=metric).select_related("zone", "sensor")
                 observation = observations.filter(observed_at__isnull=False).order_by("-observed_at").first()
                 if observation is None:
@@ -43,6 +43,16 @@ class DashboardRepository:
                 if observation is not None:
                     latest.append(observation)
         return sorted(latest, key=lambda item: item.observed_at or item.received_at, reverse=True)
+
+    @staticmethod
+    def _metrics_of(zone):
+        """Mesures des capteurs actifs de la zone (préchargés par ``zones()``) :
+        inutile d'interroger les ~35 couples zone × mesure sans capteur."""
+        sensors = getattr(zone, "active_sensors", None)
+        if sensors is None:
+            return list(MetricCatalog.keys())
+        known = set(MetricCatalog.keys())
+        return sorted({sensor.sensor_type for sensor in sensors} & known)
 
     def latest_hvac_energy_estimates(self, zones):
         """Dernière estimation de chaque zone : une requête par zone via l'index

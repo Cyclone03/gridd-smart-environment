@@ -134,6 +134,14 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": os.getenv("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
+            # API et run_consumers sont deux processus sur le même fichier : en
+            # mode WAL, les lectures (tableau de bord) n'attendent plus la fin
+            # des écritures par lots du module Database (instantané > 15 s).
+            "OPTIONS": {
+                "timeout": env_int("SQLITE_TIMEOUT_SECONDS", 20),
+                "transaction_mode": "IMMEDIATE",
+                "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+            },
         }
     }
 
@@ -454,8 +462,5 @@ LOGGING = {
         "tensorflow": {"handlers": ["console"], "level": "ERROR", "propagate": False},
         # « N of M channels over capacity » est journalisé en INFO à chaque envoi.
         "channels_redis": {"handlers": ["console"], "level": "WARNING", "propagate": False},
-        # Requêtes de robots sur l'IP brute (« Invalid HTTP_HOST header ») : déjà
-        # refusées (400), inutile d'en écrire la trace complète.
-        "django.security.DisallowedHost": {"handlers": [], "level": "CRITICAL", "propagate": False},
     },
 }
