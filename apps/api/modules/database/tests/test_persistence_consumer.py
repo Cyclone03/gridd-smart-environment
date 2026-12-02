@@ -8,7 +8,15 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from modules.database.composition import persistence_consumer
-from modules.database.models import AlarmRule, Alert, ClimatePrediction, HVACEnergyEstimate, Observation, WeatherSnapshot, Zone
+from modules.database.models import (
+    AlarmRule,
+    Alert,
+    ClimatePrediction,
+    HVACEnergyEstimate,
+    Observation,
+    WeatherSnapshot,
+    Zone,
+)
 from shared.contracts.topics import Topics
 from shared.kernel.events.event_types import EventTypes
 from shared.messaging import Event, InboundMessage, MessageRejected

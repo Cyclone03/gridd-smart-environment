@@ -14,9 +14,19 @@ class SensorMessageParser:
     """Transforme un message brut d'un topic capteur en ``SensorReading``.
 
     Format attendu (JSON) : ``node_id`` (ou ``nodeId``), ``value``, ``unit``,
-    ``type`` facultatif mais cohérent avec le topic, horodatage facultatif
-    (``timestamp``, ``observed_at`` ou ``observedAt``) et ``metadata`` (objet).
-    Sans horodatage, celui du broker Kafka est utilisé.
+    ``type`` facultatif mais cohérent avec le topic, horodatage facultatif et
+    emplacement dans ``metadata`` et/ou ``location`` (objets).
+
+    Formats GRIDD observés (décembre 2026) :
+
+    - environnement : ``node_id``, ``metadata.zone = {id, label}``, sans horodatage ;
+    - acoustique : ``nodeId``, ``timestamp`` ISO, ``location.zone = {id, label}`` ;
+    - portes : ``nodeId``, ``observedAt`` ISO et ``timestamp`` en millisecondes ;
+    - occupation : ``node_id``, ``metadata.observed_at`` (heure locale naïve,
+      ignorée : l'horodatage du broker est exact), sans zone.
+
+    Horodatage : ``observed_at`` / ``observedAt`` / ``timestamp`` (ISO 8601 ou
+    epoch en secondes ou millisecondes) ; à défaut, celui du broker Kafka.
     """
 
     def __init__(self, topic_metrics):
@@ -39,12 +49,20 @@ class SensorMessageParser:
             if field not in payload:
                 raise MessageRejected(f"{field} manquante: {node_id}")
 
-        source_metadata = payload.get("metadata", {})
+        source_metadata = payload.get("metadata") or {}
         if not isinstance(source_metadata, dict):
             raise MessageRejected("metadata doit être un objet JSON")
+        location = payload.get("location") or {}
+        if not isinstance(location, dict):
+            raise MessageRejected("location doit être un objet JSON")
+        # ``location`` (format acoustique) complète ``metadata`` sans l'écraser.
+        source_metadata = {**location, **source_metadata}
         source_metadata = self._with_top_level_zone(source_metadata, payload)
 
-        observed_raw = payload.get("timestamp") or payload.get("observed_at") or payload.get("observedAt")
+        observed_raw = next(
+            (payload[key] for key in ("observed_at", "observedAt", "timestamp") if payload.get(key) not in (None, "")),
+            None,
+        )
         observed_at = self._observed_at(observed_raw, message.timestamp_ms)
         metadata = dict(source_metadata)
         metadata["_kafka"] = {
@@ -88,8 +106,17 @@ class SensorMessageParser:
             raise MessageRejected("Le message capteur doit être un objet JSON")
         return payload
 
-    @staticmethod
-    def _observed_at(raw, broker_timestamp_ms):
+    # Au-delà, un epoch numérique est en millisecondes (1e11 s ≈ an 5138).
+    EPOCH_MILLISECONDS_THRESHOLD = 100_000_000_000
+
+    @classmethod
+    def _observed_at(cls, raw, broker_timestamp_ms):
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            seconds = raw / 1000 if abs(raw) >= cls.EPOCH_MILLISECONDS_THRESHOLD else raw
+            try:
+                return datetime.fromtimestamp(seconds, tz=datetime_timezone.utc)
+            except (OverflowError, OSError, ValueError) as exc:
+                raise MessageRejected(f"timestamp invalide: {raw}") from exc
         if raw:
             observed_at = parse_datetime(str(raw))
             if observed_at is None:

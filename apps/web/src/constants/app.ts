@@ -11,6 +11,12 @@ export const REALTIME_RECONNECT_MS = 3_000;
  */
 export const REALTIME_PING_MS = 25_000;
 /**
+ * Sans aucun message (pas même le `pong`) pendant ce délai, la connexion est
+ * considérée morte (proxy, veille, réseau changé) et rouverte : la
+ * reconnexion renvoie un instantané complet.
+ */
+export const REALTIME_SILENCE_MS = 60_000;
+/**
  * Les mesures reçues sont regroupées sur ce délai avant d'être appliquées :
  * une rafale de mesures ne provoque qu'un seul rendu.
  */

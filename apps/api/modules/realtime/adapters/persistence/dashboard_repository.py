@@ -45,15 +45,18 @@ class DashboardRepository:
         return sorted(latest, key=lambda item: item.observed_at or item.received_at, reverse=True)
 
     def latest_hvac_energy_estimates(self, zones):
-        zone_ids = [zone.pk for zone in zones]
-        latest = {}
-        for estimate in (
-            HVACEnergyEstimate.objects.filter(zone_id__in=zone_ids)
-            .select_related("zone")
-            .order_by("zone_id", "-generated_at", "-pk")
-        ):
-            latest.setdefault(estimate.zone_id, estimate)
-        return list(latest.values())
+        """Dernière estimation de chaque zone : une requête par zone via l'index
+        ``zone, -generated_at``. (Avant : lecture de toutes les estimations de la
+        table en Python, des dizaines de milliers de lignes, au-delà du délai de
+        15 s de l'instantané WebSocket.)"""
+        latest = []
+        for zone in zones:
+            estimate = (
+                HVACEnergyEstimate.objects.filter(zone=zone).select_related("zone").order_by("-generated_at", "-pk").first()
+            )
+            if estimate is not None:
+                latest.append(estimate)
+        return latest
 
     def active_alerts(self, limit):
         return list(

@@ -11,14 +11,17 @@ déplacé ou réétiqueté alimente simplement le capteur de sa nouvelle zone. L
 `node_id` reçu n'est gardé que comme provenance (`metadata.source_node_id`
 du capteur, `node_id` de l'événement).
 
-La zone est lue dans les métadonnées du message (`zone` objet ou chaîne,
-`zone_id`, `zoneId`…, y compris à la racine du message). Un nœud qui n'annonce
+La zone est lue dans `metadata` ou `location` (format des nœuds acoustiques)
+du message (`zone` objet `{id, label}` ou chaîne, `zone_id`, `zoneId`…, y
+compris à la racine du message). Horodatage : `observed_at`, `observedAt` ou
+`timestamp` (ISO 8601 ou epoch s/ms), sinon celui du broker Kafka. Un nœud qui n'annonce
 pas sa zone est placé grâce à `GRIDD_NODE_ZONES` (`node01=open-workspace,…`) ;
 sinon la mesure est rejetée (« zone absente »). Le `node_id` n'est jamais pris
 comme code de zone : cela créait un espace par nœud (node01, node02…).
 La caméra d'occupation (`occupancy-camera`) compte les personnes du
-laboratoire entier : `occupancy-camera=gridd` (zone « Laboratoire GRIDD »,
-créée par `seed_gridd`).
+laboratoire entier : `occupancy-camera=gridd` par défaut (zone « Laboratoire
+GRIDD », créée par `seed_gridd`). Son `metadata.observed_at` est une heure
+locale sans fuseau : il est ignoré au profit de l'horodatage du broker.
 
 ## Contrat
 

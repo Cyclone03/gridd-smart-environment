@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from modules.health.adapters.persistence.django_database_probe import DjangoDatabaseProbe
 from modules.health.adapters.persistence.observation_freshness_repository import ObservationFreshnessRepository
+from modules.health.adapters.persistence.redis_probe import RedisProbe
 from modules.health.core.services.health_service import HealthService
 
 
@@ -17,5 +18,6 @@ def health_service() -> HealthService:
             "channel_layer": settings.CHANNEL_LAYERS["default"]["BACKEND"].rsplit(".", 1)[-1],
             "event_bus": settings.EVENT_BUS,
         },
+        probes={"redis": RedisProbe(getattr(settings, "REDIS_URL", ""))},
         clock=timezone.now,
     )

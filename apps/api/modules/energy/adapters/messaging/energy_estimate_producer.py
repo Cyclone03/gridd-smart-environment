@@ -1,5 +1,5 @@
-from shared.kernel.events.event_types import EventTypes
 from shared.contracts.topics import Topics
+from shared.kernel.events.event_types import EventTypes
 from shared.messaging import Event
 
 

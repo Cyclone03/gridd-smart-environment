@@ -19,5 +19,8 @@ class EnergyConfig(ModuleConfig):
                 name="energy",
                 topics=(Topics.database_events(),),
                 handler_factory=energy_consumer,
+                # Les estimations ne valent que pour l'instant présent : un
+                # nouveau groupe ne rejoue pas tout l'historique de database.events.
+                start_at_live_edge=True,
             )
         ]

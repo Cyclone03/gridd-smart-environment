@@ -45,6 +45,8 @@ const SNAPSHOT: RealtimeAction = { action: "snapshot" };
 export function subscribeToDashboard(handlers: DashboardSubscription): DashboardConnection {
   const socket = openReconnectingSocket("/ws/dashboard/", {
     keepAlive: PING,
+    // Retour sur l'onglet : l'état complet est redemandé (messages manqués).
+    onResume: () => socket.send(SNAPSHOT),
     onStatus: handlers.onStatus,
     onMessage: (raw) => {
       const message = parseRealtimeMessage(raw);

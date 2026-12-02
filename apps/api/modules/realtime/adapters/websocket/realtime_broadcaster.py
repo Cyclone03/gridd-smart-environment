@@ -45,21 +45,18 @@ class RealtimeBroadcaster:
 
     def climate_prediction_created(self, payload):
         """Diffuse la prédiction au tableau de bord et à sa seule zone."""
-        self._send(
+        self._to_groups(
             [RealtimeGroups.DASHBOARD, RealtimeGroups.zone(payload["zone_code"])],
             {"type": "climate_prediction.created", "payload": payload},
         )
 
     def weather_snapshot_created(self, payload):
         """Diffuse l'instantané météo commun à tous les espaces."""
-        self._send(
-            [RealtimeGroups.DASHBOARD],
-            {"type": "weather_snapshot.created", "payload": payload},
-        )
+        self._to_groups([RealtimeGroups.DASHBOARD], {"type": "weather_snapshot.created", "payload": payload})
 
     def hvac_energy_estimate_created(self, payload):
         """Diffuse une estimation HVAC au tableau de bord et à sa zone."""
-        self._send(
+        self._to_groups(
             [RealtimeGroups.DASHBOARD, RealtimeGroups.zone(payload["zone_code"])],
             {"type": "hvac_energy_estimate.created", "payload": payload},
         )
@@ -82,7 +79,12 @@ class RealtimeBroadcaster:
     def zones_changed(self, payload):
         self._send([(RealtimeGroups.DASHBOARD, {"type": "zones.changed", "payload": payload})], "zones.changed")
 
+    def _to_groups(self, groups, event):
+        """Même événement pour plusieurs groupes."""
+        self._send([(group, event) for group in groups], event["type"])
+
     def _send(self, sends, label):
+        """``sends`` : liste de couples ``(groupe, événement)``."""
         channel_layer = get_channel_layer()
         if channel_layer is None:
             logger.warning("Aucun channel layer configuré : événement %s non diffusé.", label)

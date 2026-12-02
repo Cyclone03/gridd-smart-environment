@@ -1,5 +1,3 @@
-from django.db.models import F
-
 from modules.database.models import Observation, Zone
 from modules.ia.core.domain.metric_observation import MetricObservation
 from modules.ia.core.domain.zone_observations import ZoneObservations
@@ -43,12 +41,13 @@ class DatabaseObservationSource:
 
     @staticmethod
     def _latest(zone, metric) -> MetricObservation | None:
-        row = (
-            Observation.objects.filter(zone=zone, type=metric)
-            .order_by(F("observed_at").desc(nulls_last=True), "-received_at")
-            .values("value", "unit", "observed_at", "received_at", "quality_status")
-            .first()
-        )
+        # Parcours de l'index (zone, type, -observed_at) : un tri « NULLS LAST »
+        # n'utiliserait aucun index et lirait toutes les mesures de la zone.
+        fields = ("value", "unit", "observed_at", "received_at", "quality_status")
+        observations = Observation.objects.filter(zone=zone, type=metric)
+        row = observations.filter(observed_at__isnull=False).order_by("-observed_at").values(*fields).first()
+        if row is None:
+            row = observations.filter(observed_at__isnull=True).order_by("-pk").values(*fields).first()
         if row is None:
             return None
         return MetricObservation(

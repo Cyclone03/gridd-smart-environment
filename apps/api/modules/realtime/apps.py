@@ -15,4 +15,13 @@ class RealtimeConfig(ModuleConfig):
 
         from .composition import realtime_consumer
 
-        return [Subscription(name="realtime", topics=(Topics.database_events(),), handler_factory=realtime_consumer)]
+        return [
+            Subscription(
+                name="realtime",
+                topics=(Topics.database_events(),),
+                handler_factory=realtime_consumer,
+                # Un navigateur reçoit l'état complet à sa connexion : rejouer
+                # l'arriéré après un redémarrage ne ferait que retarder le direct.
+                start_at_live_edge=True,
+            )
+        ]

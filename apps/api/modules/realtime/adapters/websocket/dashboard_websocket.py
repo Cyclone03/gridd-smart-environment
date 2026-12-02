@@ -46,7 +46,7 @@ class DashboardWebSocket(BroadcastWebSocket):
     async def send_snapshot(self):
         try:
             snapshot = await asyncio.wait_for(
-                database_sync_to_async(self.snapshot_service_class().snapshot)(), self.SNAPSHOT_TIMEOUT_SECONDS
+                database_sync_to_async(self.build_snapshot)(), self.SNAPSHOT_TIMEOUT_SECONDS
             )
         except Exception:
             logger.exception("Impossible de construire l'instantané du tableau de bord.")

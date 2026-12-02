@@ -136,6 +136,24 @@ pas l'hôte Windows ni un service distant.
   partitions **et donc une partie des zones**, sans aucune erreur. Donner un
   préfixe distinct à chaque déploiement (`gridd-prod`, `gridd-dev-<nom>`…).
 
+### Après une remise à zéro de la base
+
+Les consumer groups gardent leur position dans Kafka : une base vide ne fait
+pas relire l'historique, et le module `database` reprend son ancien arriéré
+(anciennes estimations HVAC, alertes…), rejeté faute de zones. Tous les
+consommateurs arrêtés (`kafka_groups` : aucun membre) :
+
+```bash
+python manage.py migrate
+python manage.py seed_gridd
+# Simulation, puis --execute : l'arriéré dérivé n'a plus de sens pour la nouvelle base.
+python manage.py reset_consumer_offsets --module database --module alarms --to latest
+python manage.py reset_consumer_offsets --module database --module alarms --to latest --execute
+# Redémarrer run_consumers / kafka-consumer, puis reconstituer l'historique
+# des mesures depuis les capteurs bruts (idempotent) :
+python manage.py replay_sensor_topics --since 2026-12-01T00:00:00-05:00
+```
+
 ### Débit et retard des consommateurs
 
 Symptôme : les écrans affichent des mesures de plus en plus anciennes ;

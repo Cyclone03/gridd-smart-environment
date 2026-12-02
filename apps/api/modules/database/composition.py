@@ -8,8 +8,8 @@ from modules.database.adapters.persistence.alarm_rule_writer import AlarmRuleWri
 from modules.database.adapters.persistence.alert_writer import AlertWriter
 from modules.database.adapters.persistence.climate_prediction_writer import ClimatePredictionWriter
 from modules.database.adapters.persistence.django_unit_of_work import DjangoUnitOfWork
-from modules.database.adapters.persistence.observation_payload_mapper import ObservationPayloadMapper
 from modules.database.adapters.persistence.hvac_energy_estimate_writer import HVACEnergyEstimateWriter
+from modules.database.adapters.persistence.observation_payload_mapper import ObservationPayloadMapper
 from modules.database.adapters.persistence.observation_writer import ObservationWriter
 from modules.database.adapters.persistence.sensor_writer import SensorWriter
 from modules.database.adapters.persistence.weather_snapshot_writer import WeatherSnapshotWriter

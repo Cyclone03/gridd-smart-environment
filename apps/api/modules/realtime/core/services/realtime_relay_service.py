@@ -72,6 +72,7 @@ class RealtimeRelayService:
         self._batching = False
         self._pending = set()
         self._observations = []
+        self._hvac_estimates = {}  # zone -> dernière estimation du lot
 
     def begin_batch(self):
         self._batching = True
@@ -81,6 +82,9 @@ class RealtimeRelayService:
         observations, self._observations = self._observations, []
         if observations:
             self._broadcaster.observations_created(self.coalesce(observations))
+        estimates, self._hvac_estimates = self._hvac_estimates, {}
+        for payload in estimates.values():
+            self._broadcaster.hvac_energy_estimate_created(payload)
         pending, self._pending = self._pending, set()
         for kind in sorted(pending):
             self._broadcast(kind)
@@ -109,7 +113,16 @@ class RealtimeRelayService:
         payload = suppress_legacy_unsafe_hvac_values(
             self._validated_hvac_energy_estimate(event.payload)
         )
-        self._broadcaster.hvac_energy_estimate_created(payload)
+        if not self._batching:
+            self._broadcaster.hvac_energy_estimate_created(payload)
+            return
+        # Seule la plus récente par zone est utile à l'affichage : diffuser
+        # chaque estimation d'un lot saturait Redis et les files des navigateurs,
+        # et retardait les mesures (écran figé).
+        zone = payload["zone_code"]
+        known = self._hvac_estimates.get(zone)
+        if known is None or payload["generated_at"] >= known["generated_at"]:
+            self._hvac_estimates[zone] = payload
 
     @classmethod
     def _validated_hvac_energy_estimate(cls, payload):

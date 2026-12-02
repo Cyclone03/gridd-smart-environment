@@ -9,9 +9,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.utils.dateparse import parse_datetime
 
-from modules.energy.core.domain.hvac_estimator import HVACParameters, estimate_hvac
 from modules.energy.core.domain.formula_units_unresolved import HVACFormulaUnitsUnresolved
-from modules.energy.core.domain.temperature import wet_bulb_celsius
+from modules.energy.core.domain.hvac_estimator import HVACParameters, estimate_hvac
 from shared.kernel.events.event_types import EventTypes
 from shared.messaging import EventHandler, MessageRejected
 
@@ -24,6 +23,10 @@ MAX_INPUT_SKEW = timedelta(minutes=5)
 MAX_FUTURE_SKEW = timedelta(minutes=1)
 MAX_FUTURE_HORIZON = timedelta(hours=2)
 ESTIMATE_HOURS = 1.0
+# Une estimation inchangée n'est republiée qu'à cet intervalle (signe de vie) :
+# sans cela, chaque mesure (toutes les ~5 s par capteur) produisait une
+# estimation, une ligne en base, deux messages Kafka et un avertissement.
+REPUBLISH_UNCHANGED_AFTER = timedelta(minutes=5)
 ALLOWED_UNITS = {
     "temperature": frozenset({"C", "°C"}),
     "humidity": frozenset({"%"}),
@@ -39,7 +42,14 @@ VALIDATION_WARNINGS = [
 
 
 class EnergyConsumer(EventHandler):
-    """Joins persisted GRIDD readings, Open-Meteo and configured HVAC data in memory."""
+    """Joins persisted GRIDD readings, Open-Meteo and configured HVAC data in memory.
+
+    Une estimation n'est publiée que si elle change (statut, entrées
+    manquantes, valeurs) ou toutes les ``REPUBLISH_UNCHANGED_AFTER`` ; les faits
+    trop anciens (rattrapage d'un arriéré) mettent l'état à jour sans rien
+    publier. L'avertissement sur les entrées manquantes n'est écrit que
+    lorsqu'elles changent.
+    """
 
     def __init__(
         self,
@@ -54,6 +64,7 @@ class EnergyConsumer(EventHandler):
         self._observations = {}
         self._weather = None
         self._predictions = {}
+        self._published = {}  # zone -> (signature, publié à)
 
     def routes(self):
         return {
@@ -111,6 +122,11 @@ class EnergyConsumer(EventHandler):
             self._publish_estimate(zone_code, _timestamp_for_prediction(payload))
 
     def _publish_estimate(self, zone_code: str, generated_at: datetime):
+        now = self._now()
+        if now - generated_at > MAX_INPUT_AGE:
+            # Fait ancien (arriéré) : l'estimation serait « indisponible » par
+            # construction ; l'état en mémoire est tout de même à jour.
+            return
         observed = self._observations.get(zone_code, {})
         current, current_missing = self._estimate_variant(
             zone_code,
@@ -125,6 +141,11 @@ class EnergyConsumer(EventHandler):
             future=True,
         )
         all_missing = sorted(set(current_missing + future_missing))
+        signature = json.dumps([current, current_missing, future, future_missing], sort_keys=True, default=str)
+        previous = self._published.get(zone_code)
+        if previous is not None and previous[0] == signature and now - previous[1] < REPUBLISH_UNCHANGED_AFTER:
+            return
+        missing_changed = previous is None or json.loads(previous[0])[1::2] != [current_missing, future_missing]
         payload = {
             "zone_code": zone_code,
             "generated_at": generated_at.astimezone(timezone.utc).isoformat(),
@@ -155,7 +176,8 @@ class EnergyConsumer(EventHandler):
             event_id=event_id,
             occurred_at=payload["generated_at"],
         )
-        if all_missing:
+        self._published[zone_code] = (signature, now)
+        if all_missing and missing_changed:
             logger.warning(
                 "HVAC estimate unavailable or partial: zone=%s missing=%s",
                 zone_code,

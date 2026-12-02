@@ -74,3 +74,95 @@ class SensorMessageParserTests(SimpleTestCase):
         for message, expected in cases:
             with self.subTest(expected=expected), self.assertRaisesMessage(MessageRejected, expected):
                 self.parser.parse(message, self.received_at)
+
+
+class GriddFormatsTests(SimpleTestCase):
+    """Messages réels relevés sur le Kafka GRIDD le 2 décembre 2026."""
+
+    LOCATION = {
+        "site": {"id": "ets", "label": "École de technologie supérieure"},
+        "building": {"id": "A", "label": "Pavillon A"},
+        "storey": {"id": "1", "label": "1er étage"},
+        "space": {"id": "A-1540", "label": "GRIDD", "type": "laboratory"},
+        "zone": {"id": "individual-work-cubicle-01", "label": "Individual work cubicle 01"},
+    }
+
+    def parse(self, topic, metric, payload, timestamp_ms=1796243700596):
+        parser = SensorMessageParser({topic: metric})
+        message = InboundMessage(
+            topic=topic, value=json.dumps(payload).encode(), partition=0, offset=1, timestamp_ms=timestamp_ms
+        )
+        return parser.parse(message, timezone.now())
+
+    def test_acoustic_location_zone_and_iso_timestamp(self):
+        from modules.ingestion.core.domain.zone_resolver import ZoneResolver
+
+        reading = self.parse(
+            "gridd.obs.acoustic.sound_level",
+            "sound_level",
+            {
+                "nodeId": "node02",
+                "type": "sound_level",
+                "value": 52.2,
+                "unit": "dBA",
+                "timestamp": "2026-12-02T20:35:00.596074+00:00",
+                "source": "acoustic-sensor-node",
+                "location": self.LOCATION,
+            },
+        )
+        self.assertEqual(reading.node_id, "node02")
+        self.assertEqual(reading.observed_at.isoformat(), "2026-12-02T20:35:00.596074+00:00")
+        zone = ZoneResolver().resolve(reading.source_metadata, reading.node_id)
+        self.assertEqual(zone.code, "individual-work-cubicle-01")
+        self.assertEqual(zone.name, "Individual work cubicle 01")
+
+    def test_environmental_metadata_zone_uses_broker_timestamp(self):
+        from modules.ingestion.core.domain.zone_resolver import ZoneResolver
+
+        reading = self.parse(
+            TOPIC,
+            "temperature",
+            {
+                "node_id": "environmental-node01",
+                "type": "temperature",
+                "value": 25.8,
+                "unit": "C",
+                "metadata": {**self.LOCATION, "zone": {"id": "professors-office", "label": "Bureau des professeurs"}},
+            },
+            timestamp_ms=1796243693491,
+        )
+        self.assertEqual(reading.metadata["timestamp_source"], "kafka_broker")
+        self.assertEqual(ZoneResolver().resolve(reading.source_metadata, reading.node_id).code, "professors-office")
+
+    def test_observed_at_is_preferred_over_epoch_milliseconds(self):
+        payload = {"nodeId": "door-node02", "value": 1, "unit": "state", "metadata": {}}
+        iso = self.parse("t", "door", {**payload, "timestamp": 1796176041522, "observedAt": "2026-12-02T01:47:21.522809+00:00"})
+        self.assertEqual(iso.observed_at.isoformat(), "2026-12-02T01:47:21.522809+00:00")
+        epoch = self.parse("t", "door", {**payload, "timestamp": 1796176041522})
+        self.assertEqual(epoch.observed_at, datetime(2026, 12, 2, 1, 47, 21, 522000, tzinfo=datetime_timezone.utc))
+        seconds = self.parse("t", "door", {**payload, "timestamp": 1796176041})
+        self.assertEqual(seconds.observed_at, datetime(2026, 12, 2, 1, 47, 21, tzinfo=datetime_timezone.utc))
+
+    def test_occupancy_local_naive_time_is_ignored_for_broker_time_and_default_zone(self):
+        from django.conf import settings
+
+        from modules.ingestion.core.domain.zone_resolver import ZoneResolver
+
+        reading = self.parse(
+            "gridd.obs.occupancy.count",
+            "occupancy",
+            {
+                "node_id": "occupancy-camera",
+                "type": "occupancy",
+                "value": 3,
+                "unit": "person",
+                "metadata": {
+                    "observed_at": "2026-12-02T15:12:27",
+                    "source": {"system": "existing-digital-twin", "device_id": "occupant", "room": None},
+                },
+            },
+            timestamp_ms=1796242347526,
+        )
+        self.assertEqual(reading.observed_at, datetime(2026, 12, 2, 20, 12, 27, 526000, tzinfo=datetime_timezone.utc))
+        zone = ZoneResolver(settings.GRIDD_NODE_ZONES).resolve(reading.source_metadata, reading.node_id)
+        self.assertEqual(zone.code, "gridd")

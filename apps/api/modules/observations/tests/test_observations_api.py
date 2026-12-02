@@ -213,7 +213,7 @@ class LatestObservationQueryTests(TestCase):
         from django.utils import timezone
 
         from modules.database.models import Observation, Sensor, Zone
-        from modules.observations.repositories.observation_repository import ObservationRepository
+        from modules.observations.adapters.persistence.observation_repository import ObservationRepository
 
         zone = Zone.objects.create(name="Salle", code="salle-q")
         sensor = Sensor.objects.create(node_id="nq", sensor_type="temperature", zone=zone, unit="°C")

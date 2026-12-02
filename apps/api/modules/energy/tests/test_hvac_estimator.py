@@ -2,13 +2,13 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
+from modules.energy.core.domain.formula_units_unresolved import HVACFormulaUnitsUnresolved
 from modules.energy.core.domain.hvac_estimator import (
     HVACParameters,
     energy_kwh_from_power,
     estimate_hvac,
     watts_to_kw,
 )
-from modules.energy.core.domain.formula_units_unresolved import HVACFormulaUnitsUnresolved
 from modules.energy.core.domain.temperature import (
     celsius_difference_to_fahrenheit,
     celsius_to_fahrenheit,

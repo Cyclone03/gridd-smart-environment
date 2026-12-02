@@ -4,9 +4,9 @@ from django.test import SimpleTestCase
 
 from modules.energy.adapters.messaging.energy_consumer import EnergyConsumer
 from modules.energy.adapters.messaging.energy_estimate_producer import EnergyEstimateProducer
+from shared.contracts.topics import Topics
 from shared.kernel.events.event_types import EventTypes
 from shared.messaging import Event, InboundMessage, MessageRejected
-from shared.contracts.topics import Topics
 
 
 class RecordingProducer:
@@ -173,6 +173,37 @@ class EnergyConsumerTests(SimpleTestCase):
             consumer.handle(
                 InboundMessage(topic="gridd.backend.database.events", value=event.encode())
             )
+
+    # Une estimation par changement, pas une par mesure.
+    def test_unchanged_estimate_is_published_and_logged_once(self):
+        consumer, producer = self.make_consumer()
+        observation = self.observation("open-workspace", "temperature", 22.0, "C")
+        with self.assertLogs("modules.energy", level="WARNING") as logs:
+            for _ in range(20):
+                self.deliver(consumer, EventTypes.OBSERVATION_PERSISTED, observation)
+        self.assertEqual(len(producer.events), 1)
+        self.assertEqual(len(logs.records), 1)
+
+    def test_unchanged_estimate_is_republished_after_five_minutes(self):
+        from datetime import timedelta
+
+        clock = {"now": self.NOW}
+        producer = RecordingProducer()
+        consumer = EnergyConsumer(producer=producer, parameters_by_zone={}, now=lambda: clock["now"])
+        observation = self.observation("open-workspace", "temperature", 22.0, "C")
+        with self.assertLogs("modules.energy", level="WARNING"):
+            self.deliver(consumer, EventTypes.OBSERVATION_PERSISTED, observation)
+            clock["now"] = self.NOW + timedelta(minutes=6)
+            observation = {**observation, "received_at": clock["now"].isoformat(), "observed_at": clock["now"].isoformat()}
+            self.deliver(consumer, EventTypes.OBSERVATION_PERSISTED, observation)
+        self.assertEqual(len(producer.events), 2)
+
+    def test_backlog_events_update_state_without_publishing(self):
+        consumer, producer = self.make_consumer()
+        old = "2026-11-15T17:00:00+00:00"  # une heure avant NOW
+        observation = {**self.observation("open-workspace", "temperature", 22.0, "C"), "observed_at": old, "received_at": old}
+        self.deliver(consumer, EventTypes.OBSERVATION_PERSISTED, observation)
+        self.assertEqual(producer.events, [])
 
 
 class EnergyEstimateProducerTests(SimpleTestCase):

@@ -313,10 +313,15 @@ KAFKA_SENSOR_TOPICS = {
 # Nœuds GRIDD qui n'annoncent pas leur zone dans leurs messages : correspondance
 # explicite « nœud=zone », séparée par des virgules (ex. node01=open-workspace).
 # Sans zone connue, la mesure est rejetée (jamais d'« espace » nommé d'après un nœud).
+# Par défaut, la caméra d'occupation (qui n'envoie aucune zone) couvre le
+# laboratoire entier : zone « gridd », créée par seed_gridd. Surchargeable.
 GRIDD_NODE_ZONES = {
-    node.strip(): zone.strip()
-    for node, _, zone in (item.partition("=") for item in env_list("GRIDD_NODE_ZONES"))
-    if node.strip() and zone.strip()
+    "occupancy-camera": "gridd",
+    **{
+        node.strip(): zone.strip()
+        for node, _, zone in (item.partition("=") for item in env_list("GRIDD_NODE_ZONES"))
+        if node.strip() and zone.strip()
+    },
 }
 
 # Topics de sortie des modules (voir docs/events.md).

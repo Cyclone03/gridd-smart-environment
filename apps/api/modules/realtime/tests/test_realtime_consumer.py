@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from channels.layers import InMemoryChannelLayer
 from django.test import SimpleTestCase
 
 from modules.realtime.adapters.messaging.realtime_consumer import RealtimeConsumer
@@ -377,6 +378,27 @@ class RealtimeBatchingTests(SimpleTestCase):
         consumer.end_batch()
         self.assertEqual([kind for kind, _ in broadcaster.calls], ["alerts", "zones"])
 
+    def test_only_the_latest_hvac_estimate_per_zone_is_broadcast_per_batch(self):
+        broadcaster = RecordingBroadcaster()
+        consumer = RealtimeConsumer(broadcaster, StubSnapshots())
+        consumer.begin_batch()
+        for zone, minute in [("salle", 1), ("salle", 3), ("salle", 2), ("bureau", 1)]:
+            payload = {
+                **RealtimeConsumerTests.hvac_energy_estimate_payload(zone),
+                "generated_at": f"2026-11-15T18:0{minute}:00+00:00",
+            }
+            consumer.handle(
+                InboundMessage(
+                    topic="t",
+                    value=Event(type=EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED, payload=payload, source="database").encode(),
+                )
+            )
+        self.assertEqual(broadcaster.calls, [])
+        consumer.end_batch()
+        sent = {payload["zone_code"]: payload["generated_at"] for _, payload in broadcaster.calls}
+        self.assertEqual(len(broadcaster.calls), 2)
+        self.assertEqual(sent["salle"], "2026-11-15T18:03:00+00:00")
+
 
 class ObservationBatchingTests(SimpleTestCase):
     def payload(self, sensor, observed_at, zone="salle", metric="temperature"):
@@ -409,33 +431,58 @@ class ObservationBatchingTests(SimpleTestCase):
         self.assertEqual(broadcaster.calls, [("batch", 1)])
 
 
+class RecordingChannelLayer(InMemoryChannelLayer):
+    """Channel layer réel (mémoire) qui enregistre les envois."""
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    async def group_send(self, group, message):
+        self.sent.append((group, message))
+
+
 class RealtimeBroadcasterTests(SimpleTestCase):
+    """Passe par le vrai ``_send`` : un test qui remplaçait ``_send`` par un
+    mock n'avait pas vu l'erreur « too many values to unpack » en production."""
+
+    def deliver(self, method, payload):
+        layer = RecordingChannelLayer()
+        with patch(
+            "modules.realtime.adapters.websocket.realtime_broadcaster.get_channel_layer", return_value=layer
+        ), self.assertNoLogs("modules.realtime.adapters.websocket.realtime_broadcaster", level="ERROR"):
+            getattr(RealtimeBroadcaster(), method)(payload)
+        return layer.sent
+
     def test_hvac_energy_estimate_is_sent_to_dashboard_and_its_zone(self):
         payload = RealtimeConsumerTests.hvac_energy_estimate_payload("salle-cours")
-        with patch.object(RealtimeBroadcaster, "_send") as send:
-            RealtimeBroadcaster().hvac_energy_estimate_created(payload)
-        send.assert_called_once_with(
-            [RealtimeGroups.DASHBOARD, RealtimeGroups.zone("salle-cours")],
-            {"type": "hvac_energy_estimate.created", "payload": payload},
+        event = {"type": "hvac_energy_estimate.created", "payload": payload}
+        self.assertEqual(
+            self.deliver("hvac_energy_estimate_created", payload),
+            [(RealtimeGroups.DASHBOARD, event), (RealtimeGroups.zone("salle-cours"), event)],
         )
 
     def test_weather_snapshot_is_sent_only_to_dashboard(self):
         payload = RealtimeConsumerTests.weather_payload()
-        with patch.object(RealtimeBroadcaster, "_send") as send:
-            RealtimeBroadcaster().weather_snapshot_created(payload)
-        send.assert_called_once_with(
-            [RealtimeGroups.DASHBOARD],
-            {"type": "weather_snapshot.created", "payload": payload},
+        self.assertEqual(
+            self.deliver("weather_snapshot_created", payload),
+            [(RealtimeGroups.DASHBOARD, {"type": "weather_snapshot.created", "payload": payload})],
         )
 
     def test_prediction_is_sent_only_to_dashboard_and_its_zone_group(self):
         payload = RealtimeConsumerTests.prediction_payload(zone_code="meeting-room")
-        with patch.object(RealtimeBroadcaster, "_send") as send:
-            RealtimeBroadcaster().climate_prediction_created(payload)
-        send.assert_called_once_with(
-            [RealtimeGroups.DASHBOARD, RealtimeGroups.zone("meeting-room")],
-            {"type": "climate_prediction.created", "payload": payload},
+        event = {"type": "climate_prediction.created", "payload": payload}
+        self.assertEqual(
+            self.deliver("climate_prediction_created", payload),
+            [(RealtimeGroups.DASHBOARD, event), (RealtimeGroups.zone("meeting-room"), event)],
         )
+
+    def test_every_event_type_reaches_the_channel_layer(self):
+        observation = {"zone_code": "salle-cours", "id": 1}
+        self.assertEqual(len(self.deliver("observation_created", observation)), 2)
+        self.assertEqual(len(self.deliver("observations_created", [observation])), 2)
+        self.assertEqual(len(self.deliver("alerts_changed", {"active": []})), 1)
+        self.assertEqual(len(self.deliver("zones_changed", [])), 1)
 
     def test_channel_layer_errors_are_reported_without_raising(self):
         class FailingChannelLayer:
