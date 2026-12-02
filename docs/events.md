@@ -173,13 +173,65 @@ ni une entrée du modèle.
 }
 ```
 
+### `energy_estimation_service` → `database`
+
+Le service énergétique consomme sur `database.events` les observations
+persistées (`temperature`, `humidity`, `occupancy`), l'instantané Open-Meteo et
+les prédictions intérieures H+1. Il publie ses résultats sur
+`gridd.backend.energy.events`; `database` valide et persiste l'événement avant
+de le republier sur `database.events` sous le type
+`hvac_energy_estimate.persisted`. La clé Kafka est `zone_code`.
+
+Les paramètres HVAC ne sont pas déduits des alertes ni inventés. Les équations
+utilisent le débit d'air et le mode (`airflow_cfm` et `mode` dans
+`HVAC_PARAMETERS_BY_ZONE`); `motor_speed` ne correspond pas au débit `V̇` des
+équations et n'est pas utilisé. Les résultats occupés restent
+`unavailable` avec `official_pdf_power_units_unresolved` jusqu'à confirmation
+des unités et de la contradiction entre la formule de ventilateur et
+`0.281 W/cfm` dans la fiche énergétique au commit `59e0b3d`.
+
+```json
+{
+  "type": "hvac_energy_estimate.generated",
+  "payload": {
+    "zone_code": "open-workspace",
+    "generated_at": "2026-11-15T18:00:00+00:00",
+    "calculation_mode": "experimental",
+    "current_status": "unavailable",
+    "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+    "current": null,
+    "future_h1_status": "unavailable",
+    "future_h1_missing_inputs": ["indoor_h1_prediction"],
+    "future_h1": null,
+    "validation_warnings": ["estimate_is_experimental_and_not_a_metered_energy_reading"]
+  },
+  "source": "energy_estimation_service",
+  "event_id": "uuid",
+  "occurred_at": "2026-11-15T18:00:00+00:00",
+  "correlation_id": null,
+  "reply_to": null
+}
+```
+
+Les températures des capteurs et d'Open-Meteo restent en °C dans leurs
+événements d'origine. Le calcul convertit les températures absolues en °F à sa
+frontière; `T_iwb` est estimée depuis la température sèche intérieure et
+l'humidité relative avec l'approximation empirique de Stull (pression standard),
+et n'est pas assimilée à la température sèche. L'interprétation de la puissance,
+des coefficients du ventilateur et des unités HVAC du document reste à confirmer :
+les résultats et le dashboard demeurent donc explicitement expérimentaux.
+Pour H+1, la température et l'humidité intérieures proviennent de la prédiction
+persistée; l'occupation n'étant pas prédite, le calcul réutilise explicitement
+la dernière observation d'occupation et l'inclut dans ses avertissements.
+
 ### `database` → modules
 
 | Type | Contenu | Consommateurs |
 |---|---|---|
-| `observation.persisted` | observation enregistrée (`id`, `zone`, `zone_code`, `zone_name`, `sensor`, `sensor_node_id`, `type`, `value`, `unit`, `observed_at`, `received_at`, `quality_status`, `quality_reason`, `metadata`) | `alarms`, `realtime` |
-| `climate_prediction.persisted` | prédiction enregistrée (`prediction_id`, `prediction_event_id`, `zone_code`, `generated_at`, `target_at`, `predicted_temperature_c`, `predicted_humidity_percent`, `model_version`, `prediction_mode`) | `realtime` |
-| `weather_snapshot.persisted` | instantané Open-Meteo enregistré (`weather_snapshot_id`, `weather_snapshot_event_id`, `generated_at`, températures et humidités actuelles et H+1) | `realtime` |
+| `observation.persisted` | observation enregistrée (`id`, `zone`, `zone_code`, `zone_name`, `sensor`, `sensor_node_id`, `type`, `value`, `unit`, `observed_at`, `received_at`, `quality_status`, `quality_reason`, `metadata`) | `alarms`, `energy`, `realtime` |
+| `climate_prediction.persisted` | prédiction enregistrée (`prediction_id`, `prediction_event_id`, `zone_code`, `generated_at`, `target_at`, `predicted_temperature_c`, `predicted_humidity_percent`, `model_version`, `prediction_mode`) | `energy`, `realtime` |
+| `weather_snapshot.persisted` | instantané Open-Meteo enregistré (`weather_snapshot_id`, `weather_snapshot_event_id`, `generated_at`, températures et humidités actuelles et H+1) | `energy`, `realtime` |
+| `hvac_energy_estimate.persisted` | estimation HVAC persistée, ses statuts, résultats, entrées manquantes et avertissements | `realtime` |
 | `alerts.changed` | `zone_code` (ou `null`) | `realtime` |
 | `zones.changed` | `zone_code` (ou `null`) — zone créée / renommée, capteur créé, modification dans l'admin | `realtime` |
 | `alarm_rule.changed` | `rule_id`, `action` (`created`, `updated`, `deleted`), `changed_fields`, `enabled`, `severity` | `alarms` |
@@ -188,6 +240,9 @@ ni une entrée du modèle.
 (`{"event": "observation.created", "data": …}` sur `/ws/dashboard/`).
 `weather_snapshot.persisted` est relayé sous la forme
 `{"event": "weather_snapshot.created", "data": …}`.
+`hvac_energy_estimate.persisted` est relayé sous la forme
+`{"event": "hvac_energy_estimate.created", "data": …}` au tableau de bord et à
+la zone correspondante.
 Pour `alerts.changed` et `zones.changed`, le module `realtime` lit une seule
 fois la nouvelle liste (alertes actives + historique récent, ou zones) et la
 diffuse avec le message : les navigateurs ne refont aucune requête HTTP.

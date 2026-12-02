@@ -4,16 +4,38 @@ import {
   parseClimatePredictionData,
 } from "../src/resources/climatePrediction";
 import { parseRealtimeMessage } from "../src/resources/realtime";
+import {
+  mergeLatestHVACEnergyEstimate,
+  parseHVACEnergyEstimateData,
+} from "../src/resources/hvacEnergyEstimate";
 import { climatePrediction } from "./helpers";
 
 const parse = (message: unknown) => parseRealtimeMessage(JSON.stringify(message));
+
+function hvacEstimate(overrides: Record<string, unknown> = {}) {
+  return {
+    hvac_energy_estimate_id: 25,
+    hvac_energy_estimate_event_id: "9e94d913-9560-4b10-8f37-74675555bb00",
+    zone_code: "open-workspace",
+    generated_at: "2026-11-15T18:00:00+00:00",
+    calculation_mode: "experimental",
+    current_status: "unavailable",
+    current_missing_inputs: ["hvac_parameters.airflow_cfm"],
+    current: null,
+    future_h1_status: "unavailable",
+    future_h1_missing_inputs: ["indoor_h1_prediction"],
+    future_h1: null,
+    validation_warnings: ["estimate_is_experimental"],
+    ...overrides,
+  };
+}
 
 describe("messages temps réel", () => {
   it("décode l'instantané et les changements avec leurs données", () => {
     const alerts = { active: [{ id: 1 }], history: [], history_days: 7 };
     expect(parse({ event: "dashboard.snapshot", data: { zones: [], latest: [], alerts } })).toEqual({
       event: "dashboard.snapshot",
-      data: { zones: [], latest: [], alerts },
+      data: { zones: [], latest: [], alerts, hvac_energy_estimates: [] },
     });
     expect(parse({ event: "alerts.changed", data: alerts })).toEqual({ event: "alerts.changed", data: alerts });
     expect(parse({ event: "zones.changed", data: [{ code: "salle" }] })).toEqual({
@@ -71,6 +93,52 @@ describe("messages temps réel", () => {
     expect(parseClimatePredictionData({ ...prediction, generated_at: "2026-11-15T18:00:00" })).toBeNull();
     expect(parseClimatePredictionData({ ...prediction, prediction_mode: "test" })).toBeNull();
     expect(parse({ event: "climate_prediction.created", data: { ...prediction, model_version: "" } })).toBeNull();
+  });
+
+  it("valide les estimations HVAC et conserve l'état expérimental et les données manquantes", () => {
+    const estimate = hvacEstimate();
+    expect(parse({ event: "hvac_energy_estimate.created", data: estimate })).toEqual({
+      event: "hvac_energy_estimate.created",
+      data: estimate,
+    });
+    expect(parseHVACEnergyEstimateData({ ...estimate, calculation_mode: "operational" })).toBeNull();
+    expect(parseHVACEnergyEstimateData({ ...estimate, zone_code: "" })).toBeNull();
+    expect(parseHVACEnergyEstimateData({ ...estimate, zone_code: "salle-cours" })?.zone_code).toBe("salle-cours");
+    expect(parseHVACEnergyEstimateData({ ...estimate, current_missing_inputs: [] })).toBeNull();
+
+    const current = {
+      estimated_power_kw: 2,
+      estimated_energy_kwh: 2,
+      duration_hours: 1,
+      indoor_wet_bulb_temperature_c: 16,
+      indoor_wet_bulb_temperature_f: 60.8,
+      outdoor_dry_bulb_temperature_f: 50,
+      occupancy: 2,
+      weather_at: "2026-11-15T18:00:00+00:00",
+    };
+    expect(parseHVACEnergyEstimateData({
+      ...estimate,
+      current_status: "estimated",
+      current_missing_inputs: [],
+      current,
+    })?.current).toEqual(current);
+  });
+
+  it("keeps the newest HVAC estimate per zone", () => {
+    const current = parseHVACEnergyEstimateData(hvacEstimate());
+    const newer = parseHVACEnergyEstimateData(
+      hvacEstimate({
+        hvac_energy_estimate_id: 26,
+        hvac_energy_estimate_event_id: "664c8b13-c0f1-4ca0-9e83-0b427d4e5cf7",
+        generated_at: "2026-11-15T18:01:00+00:00",
+      }),
+    );
+    expect(current).not.toBeNull();
+    expect(newer).not.toBeNull();
+    if (!current || !newer) return;
+    const initial = new Map([[current.zone_code, current]]);
+    expect(mergeLatestHVACEnergyEstimate(initial, current)).toBe(initial);
+    expect(mergeLatestHVACEnergyEstimate(initial, newer).get(current.zone_code)).toEqual(newer);
   });
 
   it("déduplique par zone et ne remplace jamais une prédiction plus récente", () => {

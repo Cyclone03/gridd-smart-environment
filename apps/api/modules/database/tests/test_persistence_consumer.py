@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from modules.database.composition import persistence_consumer
-from modules.database.models import AlarmRule, Alert, ClimatePrediction, Observation, WeatherSnapshot, Zone
+from modules.database.models import AlarmRule, Alert, ClimatePrediction, HVACEnergyEstimate, Observation, WeatherSnapshot, Zone
 from shared.contracts.topics import Topics
 from shared.kernel.events.event_types import EventTypes
 from shared.messaging import Event, InboundMessage, MessageRejected
@@ -96,6 +96,27 @@ class PersistenceConsumerTests(TestCase):
                 "forecast_h1_relative_humidity_percent": 57.0,
             },
             source="ai_prediction_service",
+            event_id=event_id or str(uuid.uuid4()),
+            occurred_at=generated.isoformat(),
+        )
+
+    def hvac_energy_estimate_event(self, *, event_id=None):
+        generated = timezone.now().replace(microsecond=0)
+        return Event(
+            type=EventTypes.HVAC_ENERGY_ESTIMATE_GENERATED,
+            payload={
+                "zone_code": "open-workspace",
+                "generated_at": generated.isoformat(),
+                "calculation_mode": "experimental",
+                "current_status": "unavailable",
+                "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+                "current": None,
+                "future_h1_status": "unavailable",
+                "future_h1_missing_inputs": ["indoor_h1_prediction"],
+                "future_h1": None,
+                "validation_warnings": ["estimate_is_experimental"],
+            },
+            source="energy_estimation_service",
             event_id=event_id or str(uuid.uuid4()),
             occurred_at=generated.isoformat(),
         )
@@ -252,6 +273,21 @@ class PersistenceConsumerTests(TestCase):
 
         self.assertEqual(WeatherSnapshot.objects.count(), 0)
         self.assertEqual(self.published(EventTypes.WEATHER_SNAPSHOT_PERSISTED), [])
+
+    def test_hvac_estimate_is_persisted_idempotently_and_published(self):
+        zone = Zone.objects.create(name="Espace ouvert", code="open-workspace")
+        event = self.hvac_energy_estimate_event()
+        self.deliver(event, topic=Topics.hvac_energy_estimates())
+        self.deliver(event, topic=Topics.hvac_energy_estimates())
+
+        estimate = HVACEnergyEstimate.objects.get()
+        persisted = self.published(EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED)
+        self.assertEqual(estimate.zone, zone)
+        self.assertEqual(estimate.event_id, uuid.UUID(event.event_id))
+        self.assertEqual(estimate.current_status, HVACEnergyEstimate.Status.UNAVAILABLE)
+        self.assertEqual(HVACEnergyEstimate.objects.count(), 1)
+        self.assertEqual(len(persisted), 1)
+        self.assertEqual(persisted[0].payload["hvac_energy_estimate_id"], estimate.pk)
 
     def test_publisher_error_is_not_swallowed_after_successful_persistence(self):
         Zone.objects.create(name="Espace ouvert", code="open-workspace")

@@ -4,6 +4,8 @@ import { isClimatePredictionEvent } from "../resources/climatePrediction";
 import type { ClimatePrediction } from "../resources/climatePrediction";
 import { isWeatherSnapshotEvent } from "../resources/weatherSnapshot";
 import type { WeatherSnapshot } from "../resources/weatherSnapshot";
+import { isHVACEnergyEstimateEvent } from "../resources/hvacEnergyEstimate";
+import type { HVACEnergyEstimate } from "../resources/hvacEnergyEstimate";
 import {
   parseRealtimeMessage,
   type AlertsState,
@@ -21,6 +23,8 @@ export interface DashboardSubscription {
   onInvalidClimatePrediction: () => void;
   onWeatherSnapshot: (snapshot: WeatherSnapshot) => void;
   onInvalidWeatherSnapshot: () => void;
+  onHVACEnergyEstimate: (estimate: HVACEnergyEstimate) => void;
+  onInvalidHVACEnergyEstimate: () => void;
   onAlerts: (alerts: AlertsState) => void;
   onZones: (zones: Zone[]) => void;
   /** Le serveur n'a pas pu lire les données (base indisponible…). */
@@ -47,6 +51,7 @@ export function subscribeToDashboard(handlers: DashboardSubscription): Dashboard
       if (!message) {
         if (isClimatePredictionEvent(raw)) handlers.onInvalidClimatePrediction();
         if (isWeatherSnapshotEvent(raw)) handlers.onInvalidWeatherSnapshot();
+        if (isHVACEnergyEstimateEvent(raw)) handlers.onInvalidHVACEnergyEstimate();
         return;
       }
       switch (message.event) {
@@ -61,6 +66,9 @@ export function subscribeToDashboard(handlers: DashboardSubscription): Dashboard
           break;
         case "weather_snapshot.created":
           handlers.onWeatherSnapshot(message.data);
+          break;
+        case "hvac_energy_estimate.created":
+          handlers.onHVACEnergyEstimate(message.data);
           break;
         case "observations.created":
           message.data.forEach(handlers.onObservation);

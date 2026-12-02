@@ -6,6 +6,7 @@ de ``apps/api`` est chargé en développement ; en conteneur, les variables sont
 fournies par Docker Compose ou l'orchestrateur.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -72,6 +73,7 @@ INSTALLED_APPS = [
     "modules.observations.apps.ObservationsConfig",
     "modules.history.apps.HistoryConfig",
     "modules.realtime.apps.RealtimeConfig",
+    "modules.energy.apps.EnergyConfig",
     "modules.health.apps.HealthConfig",
     "modules.simulator.apps.SimulatorConfig",
     "modules.ia.apps.IaConfig",
@@ -327,6 +329,9 @@ KAFKA_TOPICS = {
     "ai_prediction_events": os.getenv(
         "KAFKA_TOPIC_AI_PREDICTIONS", "gridd.backend.ai_prediction.events"
     ),
+    "hvac_energy_estimates": os.getenv(
+        "KAFKA_TOPIC_HVAC_ENERGY_ESTIMATES", "gridd.backend.energy.events"
+    ),
 }
 
 # Topics que le module Database persiste (vide = topics de sortie des modules métier).
@@ -335,7 +340,18 @@ DATABASE_SUBSCRIBED_TOPICS = env_list("DATABASE_SUBSCRIBED_TOPICS") or [
     KAFKA_TOPICS["alarms_events"],
     KAFKA_TOPICS["alarms_commands"],
     KAFKA_TOPICS["ai_prediction_events"],
+    KAFKA_TOPICS["hvac_energy_estimates"],
 ]
+
+try:
+    HVAC_PARAMETERS_BY_ZONE = json.loads(os.getenv("HVAC_PARAMETERS_BY_ZONE", "{}"))
+except json.JSONDecodeError as exc:
+    raise ImproperlyConfigured("HVAC_PARAMETERS_BY_ZONE doit être un objet JSON valide.") from exc
+if not isinstance(HVAC_PARAMETERS_BY_ZONE, dict) or any(
+    not isinstance(zone, str) or not isinstance(parameters, dict)
+    for zone, parameters in HVAC_PARAMETERS_BY_ZONE.items()
+):
+    raise ImproperlyConfigured("HVAC_PARAMETERS_BY_ZONE doit associer chaque zone à un objet JSON.")
 
 # Consumer group de chaque module : « <préfixe>.<module> ».
 KAFKA_CONSUMER_GROUP_PREFIX = os.getenv("KAFKA_CONSUMER_GROUP_PREFIX", "gridd-backend")

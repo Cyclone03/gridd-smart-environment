@@ -16,11 +16,22 @@ class PersistenceConsumer(EventHandler):
     Assemblé par ``modules.database.composition.persistence_consumer``.
     """
 
-    def __init__(self, *, observations, alerts, predictions, weather_snapshots, rules, replies):
+    def __init__(
+        self,
+        *,
+        observations,
+        alerts,
+        predictions,
+        weather_snapshots,
+        hvac_energy_estimates,
+        rules,
+        replies,
+    ):
         self._observations = observations
         self._alerts = alerts
         self._predictions = predictions
         self._weather_snapshots = weather_snapshots
+        self._hvac_energy_estimates = hvac_energy_estimates
         self._rules = rules
         self._replies = replies
         # Pendant un lot Kafka, les observations sont enregistrées ensemble à la fin.
@@ -32,6 +43,7 @@ class PersistenceConsumer(EventHandler):
             EventTypes.OBSERVATION_VALIDATED: self._observation,
             EventTypes.CLIMATE_PREDICTION_GENERATED: lambda event: self._predictions.persist(event),
             EventTypes.WEATHER_SNAPSHOT_GENERATED: lambda event: self._weather_snapshots.persist(event),
+            EventTypes.HVAC_ENERGY_ESTIMATE_GENERATED: lambda event: self._hvac_energy_estimates.persist(event),
             EventTypes.ALERT_RAISED: lambda event: self._alerts.raise_alert(event.payload),
             EventTypes.ALERT_RESOLVED: lambda event: self._alerts.resolve_alert(event.payload),
             EventTypes.ALARM_STATE_SAVED: lambda event: self._alerts.save_state(event.payload),

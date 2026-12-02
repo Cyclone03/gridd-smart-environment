@@ -57,6 +57,13 @@ class RealtimeBroadcaster:
             {"type": "weather_snapshot.created", "payload": payload},
         )
 
+    def hvac_energy_estimate_created(self, payload):
+        """Diffuse une estimation HVAC au tableau de bord et à sa zone."""
+        self._send(
+            [RealtimeGroups.DASHBOARD, RealtimeGroups.zone(payload["zone_code"])],
+            {"type": "hvac_energy_estimate.created", "payload": payload},
+        )
+
     def observations_created(self, payloads):
         """Un seul message par groupe pour un lot de mesures (au lieu d'un par mesure)."""
         if not payloads:

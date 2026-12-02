@@ -14,13 +14,13 @@ dépendances, sa configuration, son Dockerfile et son cycle de déploiement :
 | Application | Dossier | Technologies | Rôle |
 |---|---|---|---|
 | Frontend | [`apps/web/`](apps/web/README.md) | React 19, TypeScript, Vite, React Router, Recharts, serveur Node.js | Interface de consultation et de configuration |
-| API | [`apps/api/`](apps/api/README.md) | Django 5/6, Django REST Framework, Channels, PostgreSQL, Redis, Kafka ; TensorFlow (image IA) | Modules autonomes et réutilisables reliés par Kafka : ingestion, persistance, alarmes, temps réel, prédictions IA, API REST et WebSocket |
+| API | [`apps/api/`](apps/api/README.md) | Django 5/6, Django REST Framework, Channels, PostgreSQL, Redis, Kafka ; TensorFlow (image IA) | Modules autonomes et r?utilisables reli?s par Kafka : ingestion, persistance, alarmes, temps r?el, pr?dictions IA, estimation HVAC, API REST et WebSocket |
 
 Elles communiquent **uniquement** par l'API documentée dans
 [`docs/api.md`](docs/api.md) : REST sous `/api/`, temps réel sur `/ws/dashboard/`.
 
 ```text
-Capteurs ──► Kafka ◄──► modules du backend (ingestion · database · alarms · realtime)
+Capteurs ──► Kafka ◄──► modules du backend (ingestion · database · alarms · energy · realtime)
                               │ database : seul à écrire dans PostgreSQL
                               ▼
                   Routage REST /api/ + WS /ws/ ◄──── Frontend (Node.js, navigateur)

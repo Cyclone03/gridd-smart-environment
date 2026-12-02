@@ -31,6 +31,13 @@ class DatabaseEventsProducer:
             key="weather",
         )
 
+    def hvac_energy_estimate_persisted(self, payload):
+        self._publish(
+            EventTypes.HVAC_ENERGY_ESTIMATE_PERSISTED,
+            payload,
+            key=payload["zone_code"],
+        )
+
     def alerts_changed(self, zone_code=None):
         self._publish(EventTypes.ALERTS_CHANGED, {"zone_code": zone_code}, key=zone_code)
 

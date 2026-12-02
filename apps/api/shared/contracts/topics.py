@@ -49,6 +49,10 @@ class Topics:
         return settings.KAFKA_TOPICS["ai_prediction_events"]
 
     @staticmethod
+    def hvac_energy_estimates() -> str:
+        return settings.KAFKA_TOPICS["hvac_energy_estimates"]
+
+    @staticmethod
     def database_subscriptions() -> tuple[str, ...]:
         """Topics que le module Database persiste (DATABASE_SUBSCRIBED_TOPICS)."""
         return tuple(settings.DATABASE_SUBSCRIBED_TOPICS)

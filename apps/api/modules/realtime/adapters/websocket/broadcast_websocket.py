@@ -14,6 +14,8 @@ class BroadcastWebSocket(AsyncJsonWebsocketConsumer):
     - ``{"event": "observation.created", "data": {...}}`` pour une mesure, ou
       ``{"event": "observations.created", "data": [...]}`` pour un lot ;
     - ``{"event": "climate_prediction.created", "data": {...}}`` pour une prédiction ;
+    - ``{"event": "weather_snapshot.created", "data": {...}}`` pour la météo ;
+    - ``{"event": "hvac_energy_estimate.created", "data": {...}}`` pour une estimation HVAC ;
     - ``{"event": "alerts.changed", "data": {"active": [...], "history": [...]}}``
       lorsqu'une alerte est créée, résolue ou modifiée ;
     - ``{"event": "zones.changed", "data": [...]}`` lorsque la liste des zones change.
@@ -68,6 +70,9 @@ class BroadcastWebSocket(AsyncJsonWebsocketConsumer):
 
     async def weather_snapshot_created(self, event):
         await self.send_json({"event": "weather_snapshot.created", "data": event["payload"]})
+
+    async def hvac_energy_estimate_created(self, event):
+        await self.send_json({"event": "hvac_energy_estimate.created", "data": event["payload"]})
 
     async def receive_json(self, content, **kwargs):
         if isinstance(content, dict) and content.get("action") == "ping":

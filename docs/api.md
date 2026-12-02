@@ -310,9 +310,11 @@ Messages envoyés par le serveur :
 | Message | Quand |
 |---|---|
 | `{"event": "realtime.connected"}` | à l'ouverture |
-| `{"event": "dashboard.snapshot", "data": {"zones": […], "latest": […], "alerts": {"active": […], "history": […], "history_days": 7}}` | juste après l'ouverture, et en réponse à `{"action": "snapshot"}` |
+| `{"event": "dashboard.snapshot", "data": {"zones": […], "latest": […], "alerts": {"active": […], "history": […], "history_days": 7}, "hvac_energy_estimates": […]}}` | juste après l'ouverture, et en réponse à `{"action": "snapshot"}` |
 | `{"event": "observation.created", "data": {…}}` | chaque nouvelle observation validée (même forme que `/api/observations/`, plus `zone_code`) |
-| `{"event": "observations.created", "data": [{…}, …]}` | lot d'observations traité d'un coup par le serveur ; pendant le rattrapage d'un arriéré, seules la plus récente par capteur et les mesures des 2 dernières minutes sont envoyées |
+| `{"event": "climate_prediction.created", "data": {…}}` | une prédiction persistée, diffusée au groupe global et au groupe de sa zone |
+| `{"event": "weather_snapshot.created", "data": {…}}` | un instantané météo Open-Meteo persisté, diffusé au groupe global |
+| `{"event": "hvac_energy_estimate.created", "data": {…}}` | estimation HVAC persistée, diffusée au groupe global et au groupe de sa zone; toujours expérimentale |
 | `{"event": "alerts.changed", "data": {"active": […], "history": […], "history_days": 7}}` | une alerte a été créée, résolue ou modifiée |
 | `{"event": "zones.changed", "data": […]}` | une zone ou un capteur a été créé ou modifié (ingestion ou admin) |
 | `{"event": "dashboard.error", "detail": "…"}` | l'instantané n'a pas pu être lu (base indisponible) |
@@ -373,6 +375,42 @@ Exemple `weather_snapshot.created` (mêmes champs que
 L'instantané météo est diffusé au groupe `/ws/dashboard/` uniquement, après
 avoir été persisté par Database.
 
+Exemple `hvac_energy_estimate.created` :
+
+```json
+{
+  "event": "hvac_energy_estimate.created",
+  "data": {
+    "hvac_energy_estimate_id": 25,
+    "hvac_energy_estimate_event_id": "9e94d913-9560-4b10-8f37-74675555bb00",
+    "zone_code": "open-workspace",
+    "generated_at": "2026-11-15T18:00:00+00:00",
+    "calculation_mode": "experimental",
+    "current_status": "unavailable",
+    "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+    "current": null,
+    "future_h1_status": "unavailable",
+    "future_h1_missing_inputs": ["indoor_h1_prediction"],
+    "future_h1": null,
+    "validation_warnings": ["estimate_is_experimental_and_not_a_metered_energy_reading"]
+  }
+}
+```
+
+Les résultats `estimated_energy_kwh` sont des estimations pour la durée
+`duration_hours`, pas des relevés de compteur. Les cartes HVAC du tableau de
+bord affichent un total uniquement lorsque toutes les zones visibles ont une
+estimation; elles indiquent « expérimental, non mesuré » et affichent `—` si
+des entrées ou paramètres sont absents. Aucune valeur n'est présentée comme
+fiable tant que les unités et coefficients de la fiche énergétique ne sont pas
+confirmés. Depuis la vérification de `gitlab/deploiment` au commit `59e0b3d`,
+les calculs occupés sont bloqués : la fiche ne concilie pas
+`22.48 × (80 × V̇actual / 480)^2.75` avec la puissance spécifique déclarée
+`0.281 W/cfm` et ne précise pas les unités de sortie. L'événement reste
+`unavailable` avec `official_pdf_power_units_unresolved` dans les entrées
+manquantes. Le paramètre `motor_speed` n'est pas utilisé : les équations
+emploient un débit `V̇`, dont l'unité de référence doit encore être confirmée.
+
 Actions acceptées du client :
 
 | Action | Effet |
@@ -383,4 +421,4 @@ Actions acceptées du client :
 ### `/ws/zones/<code>/`
 
 Observations et prédictions d'une seule zone (`observation.created` et
-`climate_prediction.created`).
+`climate_prediction.created`, `hvac_energy_estimate.created`).

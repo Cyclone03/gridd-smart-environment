@@ -63,7 +63,11 @@ class ConsumerGroupInspectorTests(SimpleTestCase):
         self.assertEqual(rows[1].owner, "rdkafka (/10.0.0.9)")
         self.assertEqual([rows[p].lag for p in (0, 1, 2)], [0, 460, 5])
 
-    @override_settings(EVENT_BUS="kafka", KAFKA_CONSUMER_GROUP_PREFIX="gridd-backend")
+    @override_settings(
+        EVENT_BUS="kafka",
+        KAFKA_CONSUMER_GROUP_PREFIX="gridd-backend",
+        DATABASE_SUBSCRIBED_TOPICS=(TOPIC,),
+    )
     def test_command_flags_a_shared_consumer_group(self):
         out = StringIO()
         with mock.patch("shared.messaging.kafka_client_factory.KafkaClientFactory.admin", return_value=FakeAdmin()):
