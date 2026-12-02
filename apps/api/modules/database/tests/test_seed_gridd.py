@@ -15,3 +15,20 @@ class SeedGriddTests(TestCase):
         self.assertEqual((lab.name, lab.zone_type), ("Laboratoire GRIDD", Zone.ZoneType.LAB))
         self.assertTrue(Sensor.objects.get(node_id="gridd-occupancy", sensor_type="occupancy").active)
         self.assertFalse(Sensor.objects.filter(zone=lab).exclude(sensor_type="occupancy").exists())
+
+
+class SeedGriddRenameTests(TestCase):
+    def test_renommer_restores_reference_names(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from modules.database.models import Zone
+
+        Zone.objects.create(code="meeting-room", name="Meeting room", zone_type=Zone.ZoneType.MEETING_ROOM)
+        call_command("seed_gridd", stdout=StringIO())
+        self.assertEqual(Zone.objects.get(code="meeting-room").name, "Meeting room")  # sans option : inchangé
+        out = StringIO()
+        call_command("seed_gridd", "--renommer", stdout=out)
+        self.assertEqual(Zone.objects.get(code="meeting-room").name, "Salle de réunion")
+        self.assertIn("Meeting room → Salle de réunion", out.getvalue())

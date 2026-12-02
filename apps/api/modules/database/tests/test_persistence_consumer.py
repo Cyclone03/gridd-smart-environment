@@ -142,8 +142,9 @@ class PersistenceConsumerTests(TestCase):
         self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 1)
         deliver("n2")  # autre nœud, même capteur (zone + mesure) : rien de nouveau
         self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 1)
-        deliver("n2", name="Salle B")  # zone renommée
-        self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 2)
+        deliver("n2", name="Meeting room")  # libellé d'un autre capteur : le nom reste
+        self.assertEqual(len(self.published(EventTypes.ZONES_CHANGED)), 1)
+        self.assertEqual(Zone.objects.get(code="salle").name, "Salle")
         self.assertEqual(self.published(EventTypes.ZONES_CHANGED)[0].payload, {"zone_code": "salle"})
 
     def test_redelivered_observation_is_persisted_once(self):

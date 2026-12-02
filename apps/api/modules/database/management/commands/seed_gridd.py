@@ -51,9 +51,21 @@ class Command(BaseCommand):
              threshold=30, severity="critical"),
     ]
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--renommer",
+            action="store_true",
+            help="Redonner leur nom de référence (français) aux zones GRIDD existantes.",
+        )
+
     def handle(self, *args, **options):
+        renamed = []
         for name, code, zone_type in self.ZONES:
             zone, _ = Zone.objects.get_or_create(code=code, defaults={"name": name, "zone_type": zone_type})
+            if options["renommer"] and zone.name != name:
+                renamed.append(f"{zone.name} → {name}")
+                zone.name = name
+                zone.save(update_fields=["name"])
             profile, _ = ThresholdProfile.objects.get_or_create(zone=zone)
             if not profile.enabled:
                 profile.enabled = True
@@ -80,6 +92,8 @@ class Command(BaseCommand):
                 AlarmRule.objects.create(description="Règle de démonstration créée par seed_gridd.", **rule)
             self.stdout.write("Règles d'alarme de démonstration créées.")
 
+        for change in renamed:
+            self.stdout.write(f"Zone renommée : {change}")
         self.stdout.write(self.style.SUCCESS("Zones et capteurs de démonstration créés."))
 
     @staticmethod
