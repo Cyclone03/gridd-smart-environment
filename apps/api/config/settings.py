@@ -196,8 +196,16 @@ if REDIS_URL:
                 "hosts": [
                     {
                         "address": REDIS_URL,
-                        "socket_timeout": 15,
-                        "socket_connect_timeout": 15,
+                        # DOIT rester supérieur à l'attente bloquante de
+                        # channels_redis (BZPOPMIN de 5 s) : à 5 s, chaque attente
+                        # sans message expirait (« Timeout reading from … »).
+                        # La réactivité des WebSocket vient des délais applicatifs
+                        # (5 s) de BroadcastWebSocket et RealtimeBroadcaster.
+                        "socket_timeout": max(env_int("REDIS_SOCKET_TIMEOUT_SECONDS", 15), 10),
+                        "socket_connect_timeout": 5,
+                        "socket_keepalive": True,
+                        # Vérifie une connexion restée inactive avant de la réutiliser.
+                        "health_check_interval": 30,
                     }
                 ],
                 # Messages en attente par connexion avant rejet (défaut : 100).
@@ -441,5 +449,8 @@ LOGGING = {
         "tensorflow": {"handlers": ["console"], "level": "ERROR", "propagate": False},
         # « N of M channels over capacity » est journalisé en INFO à chaque envoi.
         "channels_redis": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # Requêtes de robots sur l'IP brute (« Invalid HTTP_HOST header ») : déjà
+        # refusées (400), inutile d'en écrire la trace complète.
+        "django.security.DisallowedHost": {"handlers": [], "level": "CRITICAL", "propagate": False},
     },
 }
