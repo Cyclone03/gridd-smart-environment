@@ -61,6 +61,24 @@ services:
       api:
         condition: service_healthy
 
+  # Rejeu des mesures capteurs récentes à chaque déploiement (comble les
+  # trous : arrêt, remise à zéro de la base, ancien format rejeté…).
+  # Idempotent ; tâche ponctuelle qui se termine seule, sans bloquer l'API.
+  # SENSOR_BACKFILL_DAYS=0 la désactive.
+  sensor-backfill:
+    image: ${GRIDD_API_IMAGE:-gridd-api:latest}
+    restart: "no"
+    env_file:
+      - apps/api/.env
+    environment:
+      RUN_MIGRATIONS: "false"  # déjà appliquées par le service api
+    volumes:
+      - ../files/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+    command: ["sh", "-c", "python manage.py replay_sensor_topics --days $${SENSOR_BACKFILL_DAYS:-3}"]
+    depends_on:
+      api:
+        condition: service_healthy
+
   ai-prediction:
     image: ${GRIDD_IA_IMAGE:-gridd-ia:latest}
     build:

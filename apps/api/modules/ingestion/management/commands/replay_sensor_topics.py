@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -21,13 +21,27 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--since", required=True, help="Début (ISO 8601, ex. 2026-11-24T15:00:00-05:00)")
+        start = parser.add_mutually_exclusive_group(required=True)
+        start.add_argument("--since", help="Début (ISO 8601, ex. 2026-11-24T15:00:00-05:00)")
+        start.add_argument(
+            "--days",
+            type=float,
+            help="Début relatif : les N derniers jours (ex. 3). 0 : ne rien faire (déploiement).",
+        )
         parser.add_argument("--until", help="Fin (ISO 8601) ; défaut : maintenant")
         parser.add_argument("--topic", action="append", help="Topic capteur à relire (répétable) ; défaut : tous")
         parser.add_argument("--dry-run", action="store_true", help="Affiche seulement le nombre de messages à relire.")
 
     def handle(self, *args, **options):
-        since = self._instant(options["since"], "--since")
+        if options["days"] is not None:
+            if options["days"] < 0:
+                raise CommandError("--days doit être positif.")
+            if options["days"] == 0:
+                self.stdout.write("--days 0 : aucun rejeu.")
+                return
+            since = timezone.now() - timedelta(days=options["days"])
+        else:
+            since = self._instant(options["since"], "--since")
         until = self._instant(options["until"], "--until") if options["until"] else timezone.now()
         if until <= since:
             raise CommandError("--until doit être postérieur à --since.")

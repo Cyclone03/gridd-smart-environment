@@ -147,3 +147,40 @@ class InspectKafkaConnectionTests(InspectKafkaCommandTests.__bases__[0]):
 
         with self.assertRaisesMessage(CommandError, "Connexion au Kafka capteurs impossible"):
             InspectKafkaCommandTests.run_command(self, UnreachableConsumer([]))
+
+
+class ReplayDaysOptionTests(SimpleTestCase):
+    def test_zero_days_does_nothing(self):
+        out = StringIO()
+        call_command("replay_sensor_topics", "--days", "0", stdout=out)
+        self.assertIn("aucun rejeu", out.getvalue())
+
+    def test_days_and_since_are_exclusive(self):
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            call_command("replay_sensor_topics", "--days", "3", "--since", "2026-12-01T00:00:00Z", stdout=StringIO())
+
+    def test_days_starts_n_days_ago(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        captured = {}
+
+        class Replayer:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def plan(self, topics, since_ms):
+                captured["since_ms"] = since_ms
+                return {}
+
+        with mock.patch(
+            "modules.ingestion.management.commands.replay_sensor_topics.SensorTopicReplayer", Replayer
+        ), mock.patch("modules.ingestion.management.commands.replay_sensor_topics.KafkaClientFactory"), mock.patch(
+            "modules.ingestion.management.commands.replay_sensor_topics.KafkaConnectionConfig"
+        ), mock.patch("modules.ingestion.management.commands.replay_sensor_topics.sensor_reading_consumer"):
+            call_command("replay_sensor_topics", "--days", "3", stdout=StringIO())
+        expected = (timezone.now() - timedelta(days=3)).timestamp() * 1000
+        self.assertAlmostEqual(captured["since_ms"], expected, delta=60_000)

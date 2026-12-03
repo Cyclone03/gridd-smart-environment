@@ -154,6 +154,12 @@ python manage.py reset_consumer_offsets --module database --module alarms --to l
 python manage.py replay_sensor_topics --since 2026-12-01T00:00:00-05:00
 ```
 
+À chaque déploiement, le service ponctuel `sensor-backfill` (docker-compose
+de `apps/api`) relit automatiquement les `SENSOR_BACKFILL_DAYS` derniers jours
+(3 par défaut, `0` pour désactiver) une fois l'API saine, sans bloquer son
+démarrage : `replay_sensor_topics --days 3`. Suivi :
+`docker compose logs -f sensor-backfill`.
+
 ### Débit et retard des consommateurs
 
 Symptôme : les écrans affichent des mesures de plus en plus anciennes ;
