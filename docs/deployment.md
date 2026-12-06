@@ -3,10 +3,10 @@
 Le frontend et l'API ont chacun leur `Dockerfile` et leur `docker-compose.yml`.
 Ils se construisent, se déploient et se mettent à jour indépendamment.
 
-## Frontend (`apps/web/`)
+## Frontend (`ui/`)
 
 ```bash
-cd apps/web
+cd ui
 cp .env.example .env
 # GRIDD_API_URL=https://api.gridd.example.org
 docker compose build
@@ -21,7 +21,7 @@ docker compose down
 | Construction | `npm ci` (lockfile) puis `npm run build` dans une étape séparée |
 | Contenu final | `dist/`, `dist-server/`, `package.json` — ni `node_modules`, ni sources, ni `.env` |
 | Utilisateur | `node` (non privilégié) |
-| Port | 3000 (publié sur `WEB_PORT`) |
+| Port | 3000 à l'intérieur du conteneur; publication gérée par l'orchestrateur |
 | Santé | `GET /healthz` → `{"status":"ok"}` |
 | Démarrage | `node dist-server/index.js` |
 
@@ -38,29 +38,28 @@ En-têtes de cache : fichiers `assets/*` (noms avec empreinte) mis en cache un
 an ; `index.html` et `/env.js` jamais mis en cache, ce qui garantit qu'un
 nouveau déploiement est pris en compte immédiatement.
 
-## API (`apps/api/`)
+## API (`backend/`)
 
 ```bash
-cd apps/api
-cp .env.example .env
+cp backend/.env.example backend/.env
 # DEBUG=false, DJANGO_SECRET_KEY=<aléatoire>, DB_PASSWORD=<…>,
 # ALLOWED_HOSTS=api.gridd.example.org,
 # CORS_ALLOWED_ORIGINS=https://gridd.example.org,
 # CSRF_TRUSTED_ORIGINS=https://api.gridd.example.org, USE_X_FORWARDED_PROTO=true
-docker compose config --quiet
-docker compose build api
-docker compose up -d api
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml config --quiet
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml build api
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml up -d api
 # À lancer uniquement après vérification du broker et du groupe configurés :
-docker compose up -d kafka-consumer
-docker compose logs -f api kafka-consumer
-# Module IA (image « ia », TensorFlow) :
-docker compose build ai-prediction
-docker compose up -d ai-prediction
-docker compose logs -f ai-prediction
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml up -d kafka-consumer
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml logs -f api kafka-consumer
+# Acquisition Open-Meteo (image API) et prédiction climatique :
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml build external-data-acquisition climate-prediction
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml up -d external-data-acquisition climate-prediction
+docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml logs -f external-data-acquisition climate-prediction
 ```
 
-Le fichier `apps/api/docker-compose.yml` déclare `api`, `kafka-consumer` et
-`ai-prediction`. Il ne démarre pas PostgreSQL, Redis ou Kafka ; ces services
+Le fichier `backend/docker-compose.yml` déclare `api`, `kafka-consumer`,
+`external-data-acquisition` et `climate-prediction`. Il ne démarre pas PostgreSQL, Redis ou Kafka ; ces services
 doivent déjà être accessibles depuis les conteneurs et configurés dans `.env`.
 `docker compose up -d` démarre aussi le consommateur. Celui-ci utilise les
 groupes configurés et valide les offsets après traitement : vérifier
@@ -69,19 +68,20 @@ environnement partagé, avec l'autorisation nécessaire.
 
 | Service | Rôle | Notes |
 |---|---|---|
-| `api` | Daphne (ASGI) : REST, WebSocket, admin | santé `GET /api/health/`; monte le certificat capteur; pas de migrations automatiques |
-| `kafka-consumer` | `manage.py run_consumers` | modules `ingestion`, `database`, `alarms`, `realtime`, `energy`; monte le certificat capteur depuis `apps/api/secrets/` |
-| `ai-prediction` | `manage.py run_ai_predictions` (image `ia`) | module `ia` : lit la base, appelle Open-Meteo, publie sur le bus interne (`EVENT_BUS=kafka` forc?) ; persist? par `kafka-consumer` ; volume `ai-prediction-state` **obligatoire** ; sant? `manage.py ai_prediction_healthcheck` |
+| `api` | Daphne (ASGI) : REST, WebSocket, admin | santé `GET /api/health/`; pas de migrations automatiques dans ce Compose |
+| `kafka-consumer` | `manage.py run_consumers` | Consommateurs métiers; lit aussi les capteurs GRIDD via le broker et certificat configurés |
+| `external-data-acquisition` | `manage.py run_weather_acquisition` | Collecte Open-Meteo; publie `weather_snapshot.generated` sur le topic interne existant; n'accède pas au broker capteurs; healthcheck inactif faute de heartbeat applicatif |
+| `climate-prediction` | `manage.py run_ai_predictions` | Inférence H+1 dans un conteneur dédié; lit mesures et météo persistées; volume `ai-prediction-state` **obligatoire**; santé `manage.py ai_prediction_healthcheck` |
 | PostgreSQL, Redis, Kafka | Dépendances externes | aucun de ces services n'est défini dans ce Compose |
 
-Les deux images sont construites depuis `apps/api` avec `docker/Dockerfile` :
-`--target api` (défaut, dernière étape) et `--target ia` (même code +
-`requirements-ia.txt`). Le service `ai-prediction` utilise le même
-`apps/api/.env` que l'API : y ajouter les variables `AI_*` et
-`OPEN_METEO_*` (voir `.env.example` et `apps/api/modules/ia/README.md`). Les
-réglages propres à l'image (`AI_ISOLATED_ENVIRONMENT`, `AI_STATE_DIR`, chemins
-du registre et du manifeste) sont fixés dans `environment:` et ne peuvent pas
-être écrasés par le fichier `.env`.
+Les images `api` et `climate-prediction` sont construites depuis la racine du dépôt :
+la seconde ajoute les dépendances de
+`requirements-climate-prediction.txt`. Les quatre services backend utilisent
+`backend/.env` pour leur configuration runtime; les valeurs `environment` du
+Compose priment. Open-Meteo est limité au service
+`external-data-acquisition`, tandis que les réglages `AI_*` et le volume d'état
+restent propres à `climate-prediction`. Le nom historique du volume
+`ai-prediction-state` est conservé afin de réutiliser les données existantes.
 
 ### Mise à jour « un capteur par zone » (migration 0018)
 
@@ -113,7 +113,7 @@ pas l'hôte Windows ni un service distant.
 ### Kafka
 
 - Les capteurs réels se lisent sur le Kafka GRIDD (`KAFKA_SENSORS_*`, certificat
-  dans `apps/api/secrets/`) ; les événements internes passent par un Kafka
+  dans `backend/secret/`) ; les événements internes passent par un Kafka
   géré (`KAFKA_*`).
 - `kafka-consumer` crée les topics internes au démarrage si
   `KAFKA_AUTO_CREATE_TOPICS` est activé.
@@ -322,5 +322,6 @@ aucun broker réel n'a pu être démarré. Ont été vérifiés : `docker compos
 (tous les profils), la suite de tests complète avec le bus mémoire (même code
 de modules qu'avec Kafka), le consommateur Kafka et la requête-réponse avec des
 clients confluent-kafka simulés, et l'arrêt propre de `run_consumers` quand le
-broker est injoignable. Premier démarrage à surveiller : `docker compose logs -f workers`
+broker est injoignable. Premier démarrage à surveiller :
+`docker compose logs -f kafka-consumer external-data-acquisition climate-prediction`
 (création des topics, abonnement de chaque module).

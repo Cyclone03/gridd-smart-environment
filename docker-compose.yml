@@ -1,5 +1,12 @@
 name: gridd-local
 
+x-api-image: &api-image
+  image: ${GRIDD_API_IMAGE:-gridd-api:latest}
+  build:
+    context: .
+    dockerfile: backend/docker/Dockerfile
+    target: api
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -7,7 +14,7 @@ services:
     environment:
       POSTGRES_DB: gridd
       POSTGRES_USER: gridd
-      POSTGRES_PASSWORD: gridd-local-only
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD obligatoire}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -58,10 +65,9 @@ services:
       start_period: 30s
 
   api:
-    build:
-      context: ./apps/api
-      dockerfile: docker/Dockerfile
-      target: api
+    <<: *api-image
+    env_file:
+      - ./backend/.env
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -73,10 +79,11 @@ services:
       DEBUG: "true"
       ALLOWED_HOSTS: localhost,127.0.0.1,api
       CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       DB_ENGINE: postgres
       DB_NAME: gridd
       DB_USER: gridd
-      DB_PASSWORD: gridd-local-only
+      DB_PASSWORD: ${DB_PASSWORD:-gridd-local-only}
       DB_HOST: postgres
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
@@ -108,13 +115,10 @@ services:
       retries: 12
       start_period: 60s
 
-  consumers:
-    build:
-      context: ./apps/api
-      dockerfile: docker/Dockerfile
-      target: api
+  kafka-consumer:
+    <<: *api-image
     env_file:
-      - ./apps/api/.env
+      - ./backend/.env
     restart: unless-stopped
     entrypoint: ["python", "manage.py"]
     command: ["run_consumers"]
@@ -124,7 +128,7 @@ services:
       DB_ENGINE: postgres
       DB_NAME: gridd
       DB_USER: gridd
-      DB_PASSWORD: gridd-local-only
+      DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD obligatoire}"
       DB_HOST: postgres
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
@@ -140,7 +144,7 @@ services:
       KAFKA_CONSUMER_HEARTBEAT_FILE: /tmp/gridd-consumers.heartbeat
     volumes:
       - type: bind
-        source: ./apps/api/secret/gridd-kafka-ca.crt
+        source: ./backend/secret/gridd-kafka-ca.crt
         target: /run/secrets/gridd-kafka-ca.crt
         read_only: true
     depends_on:
@@ -159,24 +163,25 @@ services:
       retries: 6
       start_period: 30s
 
-  # Module IA (apps/api/modules/ia) : même code que l'API, image « ia »
-  # (TensorFlow). Lit les mesures en base, publie sur Kafka ; les prédictions
-  # sont persistées par le service consumers (module Database).
-  ai-prediction:
+  # Climate Prediction lit les snapshots météo et observations persistés.
+  climate-prediction:
+    image: ${GRIDD_CLIMATE_PREDICTION_IMAGE:-gridd-climate-prediction:latest}
     build:
-      context: ./apps/api
-      dockerfile: docker/Dockerfile
-      target: ia
+      context: .
+      dockerfile: backend/docker/Dockerfile
+      target: climate-prediction
     init: true
     restart: unless-stopped
     stop_grace_period: 2m
+    env_file:
+      - ./backend/.env
     command: ["python", "manage.py", "run_ai_predictions"]
     environment:
       DEBUG: "true"
       DB_ENGINE: postgres
       DB_NAME: gridd
       DB_USER: gridd
-      DB_PASSWORD: gridd-local-only
+      DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD obligatoire}"
       DB_HOST: postgres
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
@@ -184,27 +189,52 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_SECURITY_PROTOCOL: PLAINTEXT
       KAFKA_TOPIC_AI_PREDICTIONS: gridd.backend.ai_prediction.events
-      KAFKA_PUBLISH_TIMEOUT_SECONDS: "10"
+      KAFKA_PUBLISH_TIMEOUT_SECONDS: ${KAFKA_PUBLISH_TIMEOUT_SECONDS:-10}
       # Empreintes des 12 scalers après revue de provenance (vide : météo seule).
-      AI_APPROVED_SCALER_SHA256: ""
-      AI_PREDICTION_INTERVAL_SECONDS: "3600"
+      AI_APPROVED_SCALER_SHA256: ${AI_APPROVED_SCALER_SHA256:-}
       AI_OBSERVATION_SOURCE: database
-      OPEN_METEO_LATITUDE: "45.5088"
-      OPEN_METEO_LONGITUDE: "-73.5878"
-      AI_HTTP_TIMEOUT_SECONDS: "10"
+      AI_HTTP_TIMEOUT_SECONDS: ${AI_HTTP_TIMEOUT_SECONDS:-10}
     volumes:
       - ai-prediction-state:/var/lib/ai-predictions
     depends_on:
       api:
         condition: service_healthy
-      consumers:
+      kafka-consumer:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # External Data Acquisition publie les snapshots Open-Meteo indépendamment.
+  external-data-acquisition:
+    <<: *api-image
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    command: ["python", "manage.py", "run_weather_acquisition"]
+    healthcheck:
+      disable: true
+    environment:
+      DEBUG: "true"
+      EVENT_BUS: kafka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      KAFKA_TOPIC_AI_PREDICTIONS: gridd.backend.ai_prediction.events
+      KAFKA_PUBLISH_TIMEOUT_SECONDS: ${KAFKA_PUBLISH_TIMEOUT_SECONDS:-10}
+      OPEN_METEO_LATITUDE: ${OPEN_METEO_LATITUDE:-45.5088}
+      OPEN_METEO_LONGITUDE: "${OPEN_METEO_LONGITUDE:--73.5878}"
+      OPEN_METEO_REFRESH_INTERVAL_SECONDS: ${OPEN_METEO_REFRESH_INTERVAL_SECONDS:-300}
+      OPEN_METEO_HTTP_TIMEOUT_SECONDS: ${OPEN_METEO_HTTP_TIMEOUT_SECONDS:-10}
+    depends_on:
+      api:
         condition: service_healthy
       kafka:
         condition: service_healthy
 
   web:
+    image: ${GRIDD_WEB_IMAGE:-gridd-web:latest}
     build:
-      context: ./apps/web
+      context: ./ui
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:

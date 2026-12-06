@@ -1,0 +1,65 @@
+# Fichiers d'environnement locaux : les exemples restent disponibles.
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Secrets locaux : certificats fournis au runtime par montage en lecture seule.
+**/secrets/
+**/secret/
+**/*.crt
+**/*.cer
+**/*.der
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/.npmrc
+**/.netrc
+**/.pypirc
+**/.ssh/
+**/.aws/
+**/credentials.json
+**/service-account*.json
+
+# Données et artefacts locaux
+*.sqlite3
+staticfiles/
+media/
+*.log
+/kafka-structure.json
+/backend/kafka-structure.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+gridd_env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Outillage
+.git
+.gitignore
+Dockerfile
+docker-compose*.yml
+README.md
+
+# Fichiers de modèles hors manifeste (les artefacts vérifiés sont dans
+# dt_services/climate_prediction/artifacts/)
+/modelZone*.h5
+/backend/modelZone*.h5
+
+# Le contexte des images backend n'a pas besoin du frontend ou des docs.
+ui/
+docs/
+.github/
+**/node_modules/
+**/dist/
+**/dist-server/

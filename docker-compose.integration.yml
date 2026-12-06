@@ -1,0 +1,364 @@
+name: gridd-itest-20261205-1539
+
+x-api-image: &api-image
+  image: gridd-api:integration-20261205-1539
+  build:
+    context: .
+    dockerfile: backend/docker/Dockerfile
+    target: api
+
+x-app-environment: &app-environment
+  DEBUG: "true"
+  DJANGO_SECRET_KEY: "integration-only-not-secret"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,api"
+  CORS_ALLOWED_ORIGINS: "http://127.0.0.1:13000"
+  CSRF_TRUSTED_ORIGINS: "http://127.0.0.1:13000"
+  DB_ENGINE: postgres
+  DB_NAME: gridd_integration
+  DB_USER: gridd_test
+  DB_PASSWORD: "integration-only-not-secret"
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  REDIS_URL: redis://redis:6379/0
+  EVENT_BUS: kafka
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+  KAFKA_SASL_MECHANISM: ""
+  KAFKA_USERNAME: ""
+  KAFKA_PASSWORD: ""
+  KAFKA_CA_CERT_PATH: ""
+  KAFKA_SENSORS_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_SENSORS_SECURITY_PROTOCOL: PLAINTEXT
+  KAFKA_SENSORS_SASL_MECHANISM: ""
+  KAFKA_SENSORS_USERNAME: ""
+  KAFKA_SENSORS_PASSWORD: ""
+  KAFKA_SENSORS_CA_CERT_PATH: ""
+  KAFKA_CONSUMER_GROUP_PREFIX: gridd-itest-20261205-1539
+  KAFKA_AUTO_CREATE_TOPICS: "true"
+  KAFKA_TOPIC_PARTITIONS: "3"
+  KAFKA_TOPIC_REPLICATION_FACTOR: "1"
+  KAFKA_TOPIC_TEMPERATURE: gridd.itest.20261205.temperature
+  KAFKA_TOPIC_HUMIDITY: gridd.itest.20261205.humidity
+  KAFKA_TOPIC_CO2: gridd.itest.20261205.co2
+  KAFKA_TOPIC_SOUND: gridd.itest.20261205.sound
+  KAFKA_TOPIC_OCCUPANCY: gridd.itest.20261205.occupancy
+  KAFKA_TOPIC_INGESTION_OBSERVATIONS: gridd.itest.20261205.ingestion.observations
+  KAFKA_TOPIC_ALARMS_EVENTS: gridd.itest.20261205.alarms.events
+  KAFKA_TOPIC_ALARMS_COMMANDS: gridd.itest.20261205.alarms.commands
+  KAFKA_TOPIC_DATABASE_EVENTS: gridd.itest.20261205.database.events
+  KAFKA_TOPIC_DATABASE_REPLIES: gridd.itest.20261205.database.replies
+  KAFKA_TOPIC_AI_PREDICTIONS: gridd.itest.20261205.ai-prediction.events
+  KAFKA_TOPIC_HVAC_ENERGY_ESTIMATES: gridd.itest.20261205.energy.events
+  KAFKA_PUBLISH_TIMEOUT_SECONDS: "10"
+  KAFKA_MAX_ATTEMPTS: "5"
+  KAFKA_RETRY_DELAY_SECONDS: "2"
+  KAFKA_BATCH_SIZE: "100"
+  KAFKA_CONSUMER_HEARTBEAT_FILE: /tmp/gridd-itest-consumers.heartbeat
+  KAFKA_CONSUMER_STALL_SECONDS: "300"
+  KAFKA_PREFETCH_MESSAGES: "100"
+  KAFKA_COMMAND_TIMEOUT_SECONDS: "10"
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+  RUN_MIGRATIONS: "false"
+  GRIDD_API_BASE_URL: http://api:8000
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: "no"
+    environment:
+      POSTGRES_DB: gridd_integration
+      POSTGRES_USER: gridd_test
+      POSTGRES_PASSWORD: "integration-only-not-secret"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gridd_test -d gridd_integration"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [integration]
+
+  redis:
+    image: redis:7-alpine
+    restart: "no"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [integration]
+
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: "no"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    networks: [integration]
+
+  api:
+    <<: *api-image
+    profiles: [application]
+    restart: "no"
+    environment:
+      <<: *app-environment
+    command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3).close()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks: [integration]
+
+  gateway:
+    image: nginx:1.28-alpine
+    pull_policy: never
+    profiles: [application]
+    restart: "no"
+    volumes:
+      - ./docker/integration.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:18081:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - integration
+      - gateway-egress
+
+  kafka-consumer:
+    <<: *api-image
+    profiles: [application]
+    restart: "no"
+    environment:
+      <<: *app-environment
+    command: ["python", "manage.py", "run_consumers"]
+    depends_on:
+      api:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import pathlib,time,sys; p=pathlib.Path('/tmp/gridd-itest-consumers.heartbeat'); sys.exit(0 if p.exists() and 0 <= time.time()-p.stat().st_mtime < 45 else 1)\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks: [integration]
+
+  climate-prediction:
+    image: gridd-climate-prediction:integration-20261205-1539
+    build:
+      context: .
+      dockerfile: backend/docker/Dockerfile
+      target: climate-prediction
+    profiles: [application]
+    init: true
+    restart: "no"
+    stop_grace_period: 2m
+    environment:
+      <<: *app-environment
+      AI_ISOLATED_ENVIRONMENT: "true"
+      AI_STATE_DIR: /var/lib/ai-predictions
+      AI_PREDICTION_LEDGER_PATH: /var/lib/ai-predictions/predictions.sqlite3
+      AI_PREDICTION_HEARTBEAT_PATH: /var/lib/ai-predictions/heartbeat
+      AI_ARTIFACT_MANIFEST_PATH: /app/dt_services/climate_prediction/artifacts/manifest.json
+      AI_OBSERVATION_SOURCE: database
+      HOME: /tmp
+      KERAS_HOME: /tmp/.keras
+      XDG_CACHE_HOME: /tmp/.cache
+      # Human approval is reported in docker/integration.climate-approval.json;
+      # this does not assert cryptographic provenance.
+      AI_APPROVED_SCALER_SHA256: >-
+        db3c08a9a59b186f9417d381345ada847785ee64575d00a0a749bdf2f6edd7a4,b4b2fccadab8ee888d8c6071f33640a54b0b9888e522f2b93f119e20d137d789,8153fb67c50249cd0009def936309d00599d0ec165487231eb2e986bdc3247cc,c9bed269d5b4b21d08adcb1342b223846345805f6b3552112685a3d3d75d15de,69736009ce73e43201eec3432b4cf051acaef58d3a2c1bcb9c0d934cbdcf8b7e,28f47b362bcb456560df57995aace1b2eeb5f165a60840c43847b8e67283afb7,55873384dd0887183aaae9ae7e44a6bd91e28d1f6bdb72224923f20052b452eb,f0360d9b34cd4244d47e40d10d133f18c8b0c5d2cf963c4e38b0dc24e1d1a1ce,891f2f1cded2c19e1c9dd8b53c41d124df5c33b0fbc10097e186cb1d193ee841,57ff3e244ecdbf604a19fdc3bb56e37b03db2ace54fd9443d08a988dce340a0b,4b8531b1e057b3c11d2cae9ff424e9ef8c0be770eef63e2032ba26d3598ba596,00ebd9a965cf42a6a056508ff5f36fa9b49237f5194d2ef1f25f9a0a8fcf1448
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    command: ["python", "manage.py", "run_ai_predictions"]
+    volumes:
+      - ai-prediction-state:/var/lib/ai-predictions
+    depends_on:
+      api:
+        condition: service_healthy
+      kafka-consumer:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: [integration]
+
+  external-data-acquisition:
+    <<: *api-image
+    profiles: [open-meteo]
+    restart: "no"
+    environment:
+      <<: *app-environment
+      OPEN_METEO_LATITUDE: "45.5088"
+      OPEN_METEO_LONGITUDE: "-73.5878"
+      OPEN_METEO_REFRESH_INTERVAL_SECONDS: "300"
+      OPEN_METEO_HTTP_TIMEOUT_SECONDS: "10"
+    command: ["python", "manage.py", "run_weather_acquisition"]
+    depends_on:
+      api:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    networks: [integration, gateway-egress]
+
+  sensor-bridge:
+    <<: *api-image
+    image: gridd-api:sensor-bridge-20261205-1539
+    profiles: [sensor-bridge]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      <<: *app-environment
+      KAFKA_SENSORS_BOOTSTRAP_SERVERS: ${KAFKA_SENSORS_BOOTSTRAP_SERVERS:?Set in backend/.env}
+      KAFKA_SENSORS_SECURITY_PROTOCOL: ${KAFKA_SENSORS_SECURITY_PROTOCOL:?Set in backend/.env}
+      KAFKA_SENSORS_SASL_MECHANISM: ${KAFKA_SENSORS_SASL_MECHANISM:?Set in backend/.env}
+      KAFKA_SENSORS_USERNAME: ${KAFKA_SENSORS_USERNAME:?Set in backend/.env}
+      KAFKA_SENSORS_PASSWORD: ${KAFKA_SENSORS_PASSWORD:?Set in backend/.env}
+      KAFKA_SENSORS_CA_CERT_PATH: /run/secrets/gridd-kafka-ca.crt
+      KAFKA_TOPIC_TEMPERATURE: gridd.obs.environmental.temperature
+      KAFKA_TOPIC_HUMIDITY: gridd.obs.environmental.humidity
+      KAFKA_TOPIC_CO2: gridd.obs.environmental.co2
+      KAFKA_TOPIC_SOUND: gridd.obs.acoustic.sound_level
+      KAFKA_TOPIC_OCCUPANCY: gridd.obs.occupancy.count
+      GRIDD_NODE_ZONES: >-
+        environmental-node01=professors-office,
+        environmental-node03=individual-work-cubicle-02,
+        environmental-node04=individual-work-cubicle-01,
+        environmental-node05=open-workspace,
+        environmental-node06=server-equipment-room
+      GRIDD_SENSOR_BRIDGE_ALLOWED_ZONES: >-
+        professors-office,individual-work-cubicle-02,individual-work-cubicle-01,
+        open-workspace,server-equipment-room
+      SENSOR_BRIDGE_STATE_PATH: /var/lib/gridd-sensor-bridge/offsets.sqlite3
+      SENSOR_BRIDGE_HEARTBEAT_PATH: /tmp/gridd-sensor-bridge.heartbeat
+      RUN_MIGRATIONS: "false"
+    command: ["python", "manage.py", "run_sensor_bridge"]
+    volumes:
+      - type: bind
+        source: ${KAFKA_SENSORS_CA_CERT_PATH:?Set in backend/.env}
+        target: /run/secrets/gridd-kafka-ca.crt
+        read_only: true
+      - sensor-bridge-state:/var/lib/gridd-sensor-bridge
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import pathlib,time,sys; p=pathlib.Path('/tmp/gridd-sensor-bridge.heartbeat'); sys.exit(0 if p.exists() and 0 <= time.time()-p.stat().st_mtime < 15 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks: [integration, gateway-egress]
+
+  web:
+    image: gridd-web:integration-20261205-1539
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    profiles: [application]
+    restart: "no"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      LOG_REQUESTS: "true"
+      GRIDD_API_URL: http://127.0.0.1:18081
+      GRIDD_WS_URL: ws://127.0.0.1:18081
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks: [integration]
+
+volumes:
+  postgres-data:
+    name: gridd-itest-20261205-1539-postgres-data
+    external: false
+  redis-data:
+    name: gridd-itest-20261205-1539-redis-data
+    external: false
+  kafka-data:
+    name: gridd-itest-20261205-1539-kafka-data
+    external: false
+  ai-prediction-state:
+    name: gridd-itest-20261205-1539-ai-state
+    external: false
+  sensor-bridge-state:
+    name: gridd-itest-20261205-1539-sensor-bridge-state
+    external: true
+
+networks:
+  integration:
+    name: gridd-itest-20261205-1539
+    driver: bridge
+    internal: true
+  gateway-egress:
+    name: gridd-itest-20261205-1539-gateway-egress
+    driver: bridge
+    internal: false

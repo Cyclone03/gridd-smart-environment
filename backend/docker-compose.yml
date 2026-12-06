@@ -1,0 +1,138 @@
+
+# Déploiement GRIDD : API, consommateurs, acquisition externe et prédiction climatique.
+# Chemins relatifs à la racine du dépôt (comme dans Dokploy).
+# Deux images construites depuis le dépôt (backend/docker/Dockerfile) :
+#   cible « api » : api et kafka-consumer ;
+#   cible « climate-prediction » : inférence TensorFlow / scikit-learn ;
+#   External Data Acquisition utilise la cible légère « api ».
+
+name: gridd-smart-environment-propre
+
+x-api-image: &api-image
+  image: ${GRIDD_API_IMAGE:-gridd-api:latest}
+  build:
+    context: .
+    dockerfile: backend/docker/Dockerfile
+    target: api
+
+services:
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    environment:
+      KAFKA_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+      KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+    ports:
+      # API_BIND=127.0.0.1 si le proxy (Caddy, nginx, cloudflared…) tourne sur
+      # la même machine : le port n'est alors plus exposé à Internet (robots
+      # qui interrogent l'IP brute, contournement de Cloudflare).
+      - "${API_BIND:-0.0.0.0}:${API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    volumes:
+      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+
+  kafka-consumer:
+    <<: *api-image
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    environment:
+      # Les migrations sont appliquées par l'API, jamais par les workers.
+      RUN_MIGRATIONS: "false"
+      KAFKA_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+      KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+    volumes:
+      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+    command: ["python", "manage.py", "run_consumers"]
+    # Fichier mis à jour toutes les 10 s tant que tous les modules avancent ;
+    # un module bloqué plus de KAFKA_CONSUMER_STALL_SECONDS arrête le processus
+    # (redémarré par « restart: unless-stopped »).
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, sys, time; f = os.environ.get('KAFKA_CONSUMER_HEARTBEAT_FILE', '/tmp/gridd-consumers.heartbeat'); sys.exit(0 if time.time() - os.path.getmtime(f) < 120 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  climate-prediction:
+    image: ${GRIDD_CLIMATE_PREDICTION_IMAGE:-gridd-climate-prediction:latest}
+    build:
+      context: .
+      dockerfile: backend/docker/Dockerfile
+      target: climate-prediction
+    init: true
+    restart: unless-stopped
+    # Laisse le cycle en cours se terminer à l'arrêt (SIGTERM).
+    stop_grace_period: 2m
+    env_file:
+      - backend/.env
+    # « environment » l'emporte sur env_file : ces valeurs propres à l'image IA
+    # ne peuvent pas être écrasées par erreur par backend/.env.
+    environment:
+      # Publication confirmée sur le Kafka partagé, persistée par kafka-consumer.
+      EVENT_BUS: kafka
+      RUN_MIGRATIONS: "false"
+      AI_ISOLATED_ENVIRONMENT: "true"
+      AI_STATE_DIR: /var/lib/ai-predictions
+      AI_PREDICTION_LEDGER_PATH: /var/lib/ai-predictions/predictions.sqlite3
+      AI_PREDICTION_HEARTBEAT_PATH: /var/lib/ai-predictions/heartbeat
+      AI_ARTIFACT_MANIFEST_PATH: /app/dt_services/climate_prediction/artifacts/manifest.json
+      KAFKA_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+      KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+    command: ["python", "manage.py", "run_ai_predictions"]
+    volumes:
+      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+      # Registre des prédictions publiées et battement de cœur : doit survivre
+      # aux redéploiements (sinon une prédiction peut être republiée).
+      - ai-prediction-state:/var/lib/ai-predictions
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "ai_prediction_healthcheck"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 300s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  external-data-acquisition:
+    <<: *api-image
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    environment:
+      EVENT_BUS: kafka
+      RUN_MIGRATIONS: "false"
+      KAFKA_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+      KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
+    command: ["python", "manage.py", "run_weather_acquisition"]
+    volumes:
+      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+    # L'image API a un healthcheck HTTP inadapté; aucun heartbeat d'acquisition
+    # n'est encore exposé par le worker.
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  ai-prediction-state:

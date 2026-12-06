@@ -87,10 +87,10 @@ PeriodSelector ─ onApply ─► useObservationPeriod (URL ?period / ?start&end
 
 ### Ajuster les périodes proposées
 
-Les préréglages sont dans `../apps/web/src/constants/periods.ts` (`PERIOD_PRESETS`).
+Les préréglages sont dans `../ui/src/constants/periods.ts` (`PERIOD_PRESETS`).
 La limite de durée côté interface (`MAX_RANGE_DAYS`) doit rester alignée sur
 `HISTORY_MAX_RANGE_DAYS` de l'API. Les granularités possibles sont dans
-`apps/api/shared/kernel/periods/period_parser.py` (`BUCKET_CHOICES_MINUTES`).
+`backend/shared/kernel/periods/period_parser.py` (`BUCKET_CHOICES_MINUTES`).
 
 Les capteurs envoient environ une mesure par minute : en deçà de 15 minutes, la
 courbe compte trop peu de points pour être utile, d'où l'absence de période
@@ -102,15 +102,11 @@ Le panneau calcule, sur la période appliquée, le coefficient de Pearson entre
 chaque paire de mesures disponibles (au moins 8 créneaux communs), la valeur p
 (indicative), un éventuel effet retardé et la corrélation partielle pour
 repérer les liens indirects. Une corrélation n'implique pas de causalité.
-Code : `../apps/web/src/utils/correlation.ts` (calculs) et
-`../apps/web/src/utils/correlationInsights.ts` (interprétation).
+Code : `../ui/src/utils/correlation.ts` (calculs) et
+`../ui/src/utils/correlationInsights.ts` (interprétation).
 
 ## Autres indicateurs
 
 La **vue d'ensemble** affiche des moyennes sur les dernières mesures et des
 indices indicatifs pour le niveau sonore et l'occupation. Leurs repères sont
-regroupés dans `../apps/web/src/constants/indicators.ts` : ce ne sont pas des normes.
-
-L'indicateur « Prochaine valeur (indicative) » reprend l'heuristique existante
-(dernière moyenne ± un pas fixe selon la tendance, `utils/prediction.ts`) ;
-ce n'est pas un modèle de prévision.
+regroupés dans `../ui/src/constants/indicators.ts` : ce ne sont pas des normes.

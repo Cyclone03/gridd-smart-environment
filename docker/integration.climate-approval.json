@@ -1,0 +1,26 @@
+{
+  "record_type": "human-reported-approval",
+  "approver": "Karina",
+  "approver_role": "Climate Prediction model owner",
+  "reported_by": "project requester",
+  "reported_on": "2026-12-05",
+  "scope_project": "gridd-itest-20261205-1539",
+  "authorization_statement": "The requester reports that Karina confirmed the six Climate Prediction models and their twelve scalers originate from her work and authorized loading them in the test environment.",
+  "cryptographic_attestation": false,
+  "manifest_provenance_status": "not_cryptographically_verified",
+  "manifest_source_commit_claim": "5457886da2f19826e5e75ce0fcb95eeb09629b0e",
+  "approved_scaler_sha256": [
+    "db3c08a9a59b186f9417d381345ada847785ee64575d00a0a749bdf2f6edd7a4",
+    "b4b2fccadab8ee888d8c6071f33640a54b0b9888e522f2b93f119e20d137d789",
+    "8153fb67c50249cd0009def936309d00599d0ec165487231eb2e986bdc3247cc",
+    "c9bed269d5b4b21d08adcb1342b223846345805f6b3552112685a3d3d75d15de",
+    "69736009ce73e43201eec3432b4cf051acaef58d3a2c1bcb9c0d934cbdcf8b7e",
+    "28f47b362bcb456560df57995aace1b2eeb5f165a60840c43847b8e67283afb7",
+    "55873384dd0887183aaae9ae7e44a6bd91e28d1f6bdb72224923f20052b452eb",
+    "f0360d9b34cd4244d47e40d10d133f18c8b0c5d2cf963c4e38b0dc24e1d1a1ce",
+    "891f2f1cded2c19e1c9dd8b53c41d124df5c33b0fbc10097e186cb1d193ee841",
+    "57ff3e244ecdbf604a19fdc3bb56e37b03db2ace54fd9443d08a988dce340a0b",
+    "4b8531b1e057b3c11d2cae9ff424e9ef8c0be770eef63e2032ba26d3598ba596",
+    "00ebd9a965cf42a6a056508ff5f36fa9b49237f5194d2ef1f25f9a0a8fcf1448"
+  ]
+}

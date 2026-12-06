@@ -8,9 +8,9 @@ exprimées dans le fuseau du serveur (`TIME_ZONE`, défaut `America/Toronto`).
 
 ### Accès
 
-Pas d'authentification pour le moment : toutes les requêtes, lectures et
-écritures, sont acceptées sans jeton. En production, restreindre l'accès à
-l'API par le réseau ou un proxy.
+Les lectures restent publiques. Les modifications des règles d'alarme
+requièrent un utilisateur Django authentifié avec `is_staff=true` et un jeton
+CSRF valide. La connexion d'administration utilise une session Django.
 
 ### Format des erreurs
 
@@ -32,6 +32,9 @@ l'API par le réseau ou un proxy.
 Les origines listées dans `CORS_ALLOWED_ORIGINS` peuvent appeler l'API depuis
 un navigateur. Les WebSocket acceptent ces mêmes origines ainsi que les hôtes de
 `ALLOWED_HOSTS` ; toute autre origine reçoit un refus 403.
+Pour l'administration depuis un frontend séparé, autoriser son origine dans
+`CORS_ALLOWED_ORIGINS` et `CSRF_TRUSTED_ORIGINS`. Les requêtes d'administration
+utilisent des cookies avec credentials et l'en-tête `X-CSRFToken`.
 
 ## Zones, capteurs, observations
 
@@ -159,6 +162,18 @@ Exemple : `GET /api/zones/meeting-room/history/?type=temperature&start=2026-10-2
 - `trend` compare le premier et le dernier créneau à une tolérance propre à
   chaque mesure.
 
+### `GET /api/zones/<code>/hvac-energy-history/?start=<ISO>&end=<ISO>`
+
+Retourne les estimations HVAC expérimentales persistées pour la zone, des plus
+récentes aux plus anciennes. Les bornes `start`/`end` suivent le même contrat
+que l'historique des mesures; l'API inclut aussi les événements générés dans
+l'heure précédant `start` afin de conserver les prévisions H+1 dont l'heure
+cible tombe dans la période. `limit` est facultatif, plafonné à
+`HISTORY_MAX_POINTS`. Le champ `generated_at` donne l'heure de génération et
+`future_h1.target_at` l'heure cible de la prévision. Une réponse vide signifie
+qu'aucune estimation n'a été persistée; aucune série n'est reconstituée à
+partir d'autres données.
+
 Erreurs 400, par exemple :
 
 ```json
@@ -175,28 +190,40 @@ Voir [`alarms.md`](alarms.md) pour la sémantique.
 | `GET` | `/api/alarm-rules/?zone=<code>\|all&metric=<type>&enabled=true\|false` | public |
 | `GET` | `/api/alarm-rules/metadata/` | public |
 | `GET` | `/api/alarm-rules/<id>/` | public |
-| `POST` | `/api/alarm-rules/` | libre |
-| `PATCH` | `/api/alarm-rules/<id>/` | libre |
-| `DELETE` | `/api/alarm-rules/<id>/` | libre |
+| `POST` | `/api/alarm-rules/` | utilisateur `is_staff`, session + CSRF |
+| `PATCH` | `/api/alarm-rules/<id>/` | utilisateur `is_staff`, session + CSRF |
+| `DELETE` | `/api/alarm-rules/<id>/` | utilisateur `is_staff`, session + CSRF |
 
-Filtre `zone=<code>` : règles de cette zone **et** règles globales ;
-`zone=all` : règles globales uniquement.
+### Session d'administration des alarmes
+
+- `GET /api/alarm-admin/session/` : vérifie la session et pose le cookie CSRF.
+- `POST /api/alarm-admin/session/` : corps `{"username": "...", "password": "..."}` ;
+  seuls les comptes actifs `is_staff` obtiennent une session.
+- `DELETE /api/alarm-admin/session/` : ferme la session.
+
+Les comptes administrateurs sont gérés par l'administration Django; aucune
+inscription publique ni attribution de rôle depuis l'interface GRIDD n'est
+exposée.
+
+Filtre `zone=<code>` : règles de cette zone **et** éventuelles règles globales
+héritées ; `zone=all` : règles globales uniquement. Les nouvelles règles
+doivent toujours cibler un espace précis.
 
 ### Représentation
 
 ```json
 {
   "id": 3,
-  "name": "Niveau sonore élevé",
+  "name": "Température élevée",
   "description": "",
-  "zone": null,
-  "zone_name": null,
-  "metric": "sound_level",
-  "operator": "gte",
-  "threshold": 50.0,
-  "threshold_high": null,
-  "unit": "dBA",
-  "condition_label": "≥ 50 dBA",
+  "zone": "meeting-room",
+  "zone_name": "Salle de réunion",
+  "metric": "temperature",
+  "operator": "outside_range",
+  "threshold": 18.0,
+  "threshold_high": 28.0,
+  "unit": "°C",
+  "condition_label": "> 28 °C",
   "enabled": true,
   "severity": "warning",
   "min_duration_seconds": 0,
@@ -206,23 +233,24 @@ Filtre `zone=<code>` : règles de cette zone **et** règles globales ;
 }
 ```
 
-Champs modifiables : `name`, `description`, `zone` (code ou `null` = toutes
-les zones), `metric`, `operator` (`gt`, `gte`, `lt`, `lte`, `outside_range`,
-`inside_range`), `threshold`, `threshold_high` (intervalles uniquement),
+Champs modifiables : `name`, `description`, `zone` (code d'un espace
+obligatoire), `metric` (`temperature`, `humidity`, `occupancy`),
+`operator` (`outside_range` uniquement), `threshold` (minimum),
+`threshold_high` (maximum),
 `enabled`, `severity` (`info`, `warning`, `critical`),
-`min_duration_seconds` (0–86 400), `hysteresis` (≥ 0). Lecture seule :
+`min_duration_seconds` (0–86 400), `hysteresis` (doit rester à `0`). Lecture seule :
 `unit`, `condition_label`, `active_alerts`, métadonnées.
 
 ### Validation (400)
 
-- `name` non vide ; `metric` connu ; `operator` autorisé pour la mesure ;
-- intervalles : `threshold_high` obligatoire et > `threshold` ; seuil simple :
-  `threshold_high` doit être absent ou `null` (un passage d'intervalle à seuil
-  simple l'efface automatiquement) ;
-- seuils dans les limites physiques de la mesure (ex. 0–100 % pour
-  l'humidité) ; entiers pour `occupancy` ;
-- `hysteresis` ≥ 0, entière pour `occupancy`, et inférieure à la moitié de
-  l'intervalle pour `outside_range`.
+- seules `temperature`, `humidity` et `occupancy` sont configurables ; une
+  alarme est déclenchée sous le minimum ou au-dessus du maximum ;
+- les deux bornes sont inclusivement limitées à 15–30 °C, 30–60 % et 0–46
+  personnes, respectivement ; les seuils d'occupation sont entiers ;
+- la borne haute doit dépasser la borne basse d'au moins une unité ; une seule
+  plage est autorisée par paramètre et par espace ;
+- une mesure revenue dans l'intervalle inclusif `[minimum, maximum]` résout
+  l'alarme ; aucune hystérésis supplémentaire n'est appliquée.
 
 ### Effets des modifications
 
@@ -236,8 +264,10 @@ les zones), `metric`, `operator` (`gt`, `gte`, `lt`, `lte`, `outside_range`,
 ### `GET /api/alarm-rules/metadata/`
 
 Catalogue utilisé par le formulaire : `metrics` (clé, libellé, unité,
-`integer`, `min`, `max`, opérateurs), `operators` (clé, libellé, symbole,
-`range`), `severities`, `max_duration_seconds`.
+`integer`, `min`, `max`, opérateurs). Ici `min` et `max` sont les bornes
+extérieures des curseurs minimum et maximum. `operators` contient uniquement
+`outside_range`; `severities`
+et `max_duration_seconds` complètent le catalogue.
 
 ## Alertes et événements
 
@@ -387,7 +417,7 @@ Exemple `hvac_energy_estimate.created` :
     "generated_at": "2026-11-15T18:00:00+00:00",
     "calculation_mode": "experimental",
     "current_status": "unavailable",
-    "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+    "current_missing_inputs": ["indoor_temperature"],
     "current": null,
     "future_h1_status": "unavailable",
     "future_h1_missing_inputs": ["indoor_h1_prediction"],
@@ -397,19 +427,37 @@ Exemple `hvac_energy_estimate.created` :
 }
 ```
 
-Les résultats `estimated_energy_kwh` sont des estimations pour la durée
-`duration_hours`, pas des relevés de compteur. Les cartes HVAC du tableau de
-bord affichent un total uniquement lorsque toutes les zones visibles ont une
-estimation; elles indiquent « expérimental, non mesuré » et affichent `—` si
-des entrées ou paramètres sont absents. Aucune valeur n'est présentée comme
-fiable tant que les unités et coefficients de la fiche énergétique ne sont pas
-confirmés. Depuis la vérification de `gitlab/deploiment` au commit `59e0b3d`,
-les calculs occupés sont bloqués : la fiche ne concilie pas
-`22.48 × (80 × V̇actual / 480)^2.75` avec la puissance spécifique déclarée
-`0.281 W/cfm` et ne précise pas les unités de sortie. L'événement reste
-`unavailable` avec `official_pdf_power_units_unresolved` dans les entrées
-manquantes. Le paramètre `motor_speed` n'est pas utilisé : les équations
-emploient un débit `V̇`, dont l'unité de référence doit encore être confirmée.
+`estimated_energy_kwh` reste réservé à un total expérimental complet. Le mode
+partiel utilise uniquement `partial_subtotal_power_kw` et
+`partial_subtotal_energy_kwh`, avec les composantes calculées, les composantes
+indisponibles, leurs unités et leurs hypothèses; il n'est jamais agrégé ni
+présenté comme une consommation totale. Les cartes du tableau de bord séparent
+les résultats actuels et H+1 et affichent `—` dans les synthèses de totaux
+lorsque seules des estimations partielles sont disponibles.
+
+Quand `HVAC_PARAMETERS_BY_ZONE` n'est pas configuré, le scénario expérimental
+utilise les hypothèses explicites `Vdot=480 CFM`, `v=400 CFM` (référence
+d'airflow des corrections existantes) et `mode=heating`. Ces valeurs ne sont
+pas des mesures du bâtiment. Les rôles de `v` et `Vdot` sont déduits des ratios
+existants; cette interprétation reste une hypothèse puisque le notebook source
+n'est pas dans le dépôt. Le compresseur et l'auxiliaire sont en kW; le
+ventilateur suit `P_fan_W = 22.48 × (V_mode_m3_s / 0.3)^2.75`, avec
+`V_mode_m3_s = airflow_cfm × 0.00047194745`, puis W → kW avant les additions.
+Le bac à condensats vaut `0.150 kW` lorsqu'il est activé. Les composantes
+négatives ou non finies sont indisponibles, sans correction artificielle; le
+terme additif `0.001` reste exclu car son sens et son unité ne sont pas établis.
+L'occupation reste inconnue si aucun capteur ne la mesure et n'est pas
+nécessaire au sous-total.
+
+L'actuel utilise température/humidité observées par GRIDD et météo actuelle
+Open-Meteo. `current_at` est conservé tel que fourni et accepté jusqu'à 15
+minutes d'âge, conformément à la résolution de 15 minutes documentée pour les
+conditions courantes Open-Meteo; le snapshot lui-même doit rester frais. Les
+mesures intérieures conservent leurs contrôles de qualité, de fraîcheur et de
+cohérence de 5 minutes entre elles. H+1 utilise les prédictions intérieures IA
+et la prévision Open-Meteo; le forecast doit correspondre à `target_at` à
+5 minutes près et rester frais. Sinon H+1 est indisponible. Le champ `*_source`
+indique la provenance des entrées expérimentales.
 
 Actions acceptées du client :
 

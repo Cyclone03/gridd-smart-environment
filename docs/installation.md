@@ -7,32 +7,34 @@ applications s'installent indépendamment.
 
 - Python 3.12 ou 3.13 ;
 - Node.js 20.19+ ou 22.12+ et npm ;
-- Docker avec Docker Compose (pour PostgreSQL et Redis) ;
+- Docker avec Docker Compose uniquement si les services nécessaires sont fournis localement ;
 - accès au Kafka GRIDD et certificat CA, uniquement pour les données réelles.
 
 | Service | Port | Remarque |
 |---|---:|---|
 | API Django | 8000 | REST, WebSocket, admin |
-| PostgreSQL | 5433 | publié par `apps/api/docker-compose.yml` |
-| Redis | 6379 | publié par `apps/api/docker-compose.yml` |
+| PostgreSQL | selon `DB_HOST` / `DB_PORT` | service externe; aucun Compose ne publie son port vers l'hôte |
+| Redis | selon `REDIS_URL` | service externe; aucun Compose ne publie son port vers l'hôte |
 | Vite (développement) | 5173 | relaie `/api` et `/ws` vers l'API |
 | Frontend Node (production) | 3000 | `npm start` ou Docker |
 
 ## 1. API
 
 ```bash
-cd apps/api
+cd backend
 python -m venv .venv
 . .venv/bin/activate                 # Windows : .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env                 # Windows : Copy-Item .env.example .env
 ```
 
-`.env.example` contient des valeurs de développement fonctionnelles
-(`DEBUG=true`, PostgreSQL sur 5433, Redis sur 6379). Démarrer les services :
+`.env.example` contient des exemples à adapter. Le Compose API n'inclut pas
+PostgreSQL ni Redis; le Compose racine garde ces services sur son réseau Docker,
+sans publier leurs ports vers l'hôte. Pour un développement sans services
+externes, configurer `DB_ENGINE=sqlite`, `REDIS_URL=` et `EVENT_BUS=memory`;
+sinon, fournir des adresses PostgreSQL et Redis joignables depuis l'hôte.
 
 ```bash
-docker compose up -d postgres redis
 python manage.py migrate
 python manage.py seed_gridd          # 6 zones, capteurs et 4 règles d'alarme de démonstration
 python manage.py createsuperuser
@@ -46,7 +48,7 @@ migrée, les anciens seuils ont été convertis en règles (voir
 Données simulées, dans un second terminal :
 
 ```bash
-cd apps/api && . .venv/bin/activate
+cd backend && . .venv/bin/activate
 python manage.py simulate_gridd --interval 30
 ```
 
@@ -56,20 +58,20 @@ mesures arrivent au navigateur par Redis. Pour reproduire la production :
 `docker compose up -d kafka`, `EVENT_BUS=kafka` dans `.env`, puis
 `python manage.py run_consumers` dans un terminal supplémentaire.
 
-Données réelles : voir [`apps/api/README.md`](../apps/api/README.md#capteurs-réels-kafka-gridd).
+Données réelles : voir [`backend/README.md`](../backend/README.md#capteurs-réels-kafka-gridd).
 Ne pas lancer le simulateur et Kafka en même temps, sauf mélange volontaire.
 
 Prédictions IA (facultatif, dépendances lourdes) :
 
 ```bash
-cd apps/api && . .venv/bin/activate
-pip install -r requirements-ia.txt
+cd backend && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-climate-prediction.txt
 AI_STATE_DIR=./state AI_ISOLATED_ENVIRONMENT=true python manage.py run_ai_predictions --once
 ```
 
 Sans les empreintes approuvées des scalers (`AI_APPROVED_SCALER_SHA256`), seul
 l'instantané météo est publié. Voir
-[`apps/api/modules/ia/README.md`](../apps/api/modules/ia/README.md).
+[`dt_services/climate_prediction/README.md`](../dt_services/climate_prediction/README.md).
 
 ### Sans Docker
 
@@ -86,14 +88,15 @@ périodique (60 s).
 ## 2. Frontend
 
 ```bash
-cd web
+cd ui
 npm ci
 npm run dev                          # http://localhost:5173
 ```
 
 Vite relaie `/api` et `/ws` vers `VITE_DEV_API_PROXY` (défaut
 `http://127.0.0.1:8000`) : aucune configuration CORS n'est nécessaire en
-développement. Pour viser une autre API, créer `web/.env` :
+développement. Pour viser une autre API, créer
+`ui/.env` :
 
 ```dotenv
 VITE_DEV_API_PROXY=https://api-gridd.example.org
@@ -112,8 +115,8 @@ L'origine `http://localhost:3000` doit alors figurer dans
 ## 3. Vérifier
 
 ```bash
-cd apps/api && python manage.py check && python manage.py test
-cd web && npm run typecheck && npm test && npm run build
+cd backend && python manage.py check && python manage.py test
+cd ../ui && npm run typecheck && npm test && npm run build
 ```
 
 ## Dépannage

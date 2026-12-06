@@ -1,0 +1,40 @@
+# Dépendances et artefacts locaux (réinstallés / recompilés dans l'image)
+node_modules/
+dist/
+dist-server/
+coverage/
+*.tsbuildinfo
+
+# Secrets et configuration locale : jamais dans l'image
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+**/secret/
+**/secrets/
+**/*.crt
+**/*.cer
+**/*.der
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/.npmrc
+**/.netrc
+**/.pypirc
+**/.ssh/
+**/.aws/
+**/credentials.json
+**/service-account*.json
+
+# Outillage
+.git
+.gitignore
+Dockerfile
+docker-compose*.yml
+README.md
+tests/

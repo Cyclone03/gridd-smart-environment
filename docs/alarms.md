@@ -32,40 +32,40 @@ zone normale.*
 
 ### Validation
 
-Contrôlée dans le formulaire puis par l'API :
+Pour les réglages de l'administration, le formulaire et l'API imposent :
 
-- nom obligatoire, paramètre et condition valides ;
-- intervalle : borne haute obligatoire et supérieure à la borne basse ;
-- seuils compris dans les limites physiques du capteur (température −20 à
-  60 °C, humidité 0 à 100 %, son 0 à 150 dBA, occupation 0 à 500) ;
-- occupation : seuils et hystérésis entiers (c'est un comptage) ;
-- hystérésis positive, et inférieure à la moitié de l'intervalle pour
-  « en dehors de l'intervalle » ;
-- durée minimale entre 0 et 24 h.
+- un paramètre parmi température, humidité et occupation, ainsi qu'un espace
+  obligatoire ;
+- une seule plage par paramètre et par espace, avec alerte sous le minimum ou
+  au-dessus du maximum ;
+- des bornes inclusives dans 15–30 °C, 30–60 % ou 0–46 personnes ; la borne
+  haute doit dépasser la basse d'au moins une unité ;
+- des nombres entiers pour l'occupation et une hystérésis fixée à zéro ;
+- une durée minimale entre 0 et 24 h.
 
 Les nombres acceptent la virgule décimale (`21,5`).
 
 ### Exemples (valeurs illustratives)
 
-| Besoin | Règle |
+| Paramètre | Comportement |
 |---|---|
-| Température trop élevée | Température `>` 28 °C, durée 10 min, hystérésis 0,5 °C |
-| Humidité hors plage de référence | Humidité *en dehors de* [30 ; 60] %, hystérésis 2 % |
-| Capacité dépassée | Occupation `>` 30 personnes, gravité critique |
-| Bruit prolongé | Niveau sonore `>` 70 dBA pendant 5 min, hystérésis 3 dBA |
+| Température | Alerte sous le minimum ou au-dessus du maximum configurés en °C |
+| Humidité | Alerte sous le minimum ou au-dessus du maximum configurés en % |
+| Occupation | Alerte sous le minimum ou au-dessus du maximum configurés en personnes |
 
-Ces valeurs **ne sont pas des normes** : elles dépendent de l'usage de
-l'espace, des équipements et des exigences applicables.
+Les bornes choisies sont propres à chaque espace et ne constituent pas des
+normes universelles.
 
 ## Évaluation
 
 Chaque observation enregistrée par le module `database` est publiée
 (`observation.persisted`) et évaluée par le module `alarms`
-(`RuleEvaluationService`, logique pure dans `modules/alarms/core/domain/`), qui
+(`RuleEvaluationService`, logique pure dans `dt_services/anomaly_detection_and_alerts/core/domain/`), qui
 publie ses décisions ; `database` les enregistre (voir
-[`events.md`](events.md)). Pour chaque
-règle active portant sur ce paramètre et sur cet espace (ou sur tous les
-espaces), un état est tenu par couple (règle, espace) :
+[`events.md`](events.md)). Pour chaque règle active portant sur ce paramètre et sur cet espace, un état
+est tenu par couple (règle, espace). Les éventuelles règles globales héritées
+restent évaluées par le moteur, mais ne peuvent pas être créées depuis le
+formulaire d'administration :
 
 ```text
 NORMAL ──condition vraie──► EN ATTENTE ──durée minimale atteinte──► EN ALARME
@@ -82,10 +82,12 @@ NORMAL ──condition vraie──► EN ATTENTE ──durée minimale atteinte�
 - **Retour à la normale** : l'alerte est close (`resolved_at`,
   `resolution: "returned_to_normal"`). Un nouveau dépassement ultérieur crée
   un nouvel épisode.
-- **Hystérésis** : pour `> 30` avec 1 d'hystérésis, l'alarme se déclenche
+- **Hystérésis historique** : pour `> 30` avec 1 d'hystérésis, l'alarme se déclenche
   au-dessus de 30 et ne se résout qu'à 29 ou moins ; pour « en dehors de
   [30 ; 60] » avec 1, elle se résout entre 31 et 59. Cela évite les
-  oscillations autour d'un seuil.
+  oscillations autour d'un seuil. Les nouvelles plages de l'administration
+  utilisent une hystérésis nulle et se résolvent dès le retour dans
+  `[minimum ; maximum]`, bornes incluses.
 - **Durée minimale** : mesurée sur les horodatages des observations. Un pic
   isolé plus court que la durée ne déclenche rien. La durée n'est vérifiée
   qu'à l'arrivée d'une mesure : la précision dépend donc de la fréquence des

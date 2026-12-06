@@ -1,0 +1,8 @@
+# Dépendances additionnelles de l'image Climate Prediction.
+# Installer avec requirements.txt; la cible Docker api conserve uniquement
+# les dépendances communes.
+numpy>=1.26
+tensorflow==2.21.0
+keras==3.15.1
+scikit-learn==1.9.1
+joblib>=1.5,<2

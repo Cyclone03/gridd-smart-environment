@@ -1,6 +1,6 @@
 # Topics et événements Kafka
 
-Tous les noms de topics sont configurables (voir `apps/api/.env.example`).
+Tous les noms de topics sont configurables (voir `backend/.env.example`).
 
 ## Topics
 
@@ -103,9 +103,11 @@ Réponses sur `database.replies` :
 
 ### `ia` → `database`
 
-Topic : `gridd.backend.ai_prediction.events`. Publié par le module IA
-(`apps/api/modules/ia`) ; le champ `source` reste `ai_prediction_service`
-(valeur contrôlée par le module Database).
+Topic : `gridd.backend.ai_prediction.events`. Les prédictions sont publiées par
+Climate Prediction (`dt_services/climate_prediction`) et les snapshots
+météo par `dt_data_management/data_acquisition/external_data_acquisition`. Pour préserver le contrat historique, le
+champ `source` reste `ai_prediction_service` (valeur contrôlée par le module
+Database).
 
 **`climate_prediction.generated`** utilise la même enveloppe que les autres
 événements internes. `occurred_at` est l'instant de génération; `generated_at`
@@ -145,9 +147,9 @@ après le commit en base peut laisser la prédiction enregistrée sans événeme
 reçu par `realtime`; une livraison de bout en bout n'est donc pas garantie.
 
 **`weather_snapshot.generated`** publie les conditions courantes et la prévision
-météo Open-Meteo pour l'heure suivante. Le service peut publier cet événement
-même lorsqu'aucun modèle ne peut être chargé. Le consommateur Database le
-valide et le persiste de façon idempotente via `event_id`, puis publie
+météo Open-Meteo pour l'heure suivante. Le worker d'acquisition externe le
+publie indépendamment du chargement des modèles IA. Le consommateur Database
+le valide et le persiste de façon idempotente via `event_id`, puis publie
 `weather_snapshot.persisted` sur `database.events`. La prévision météo H+1 est
 une référence externe pour l'interface et n'est pas une prédiction intérieure
 ni une entrée du modèle.
@@ -182,13 +184,32 @@ les prédictions intérieures H+1. Il publie ses résultats sur
 de le republier sur `database.events` sous le type
 `hvac_energy_estimate.persisted`. La clé Kafka est `zone_code`.
 
-Les paramètres HVAC ne sont pas déduits des alertes ni inventés. Les équations
-utilisent le débit d'air et le mode (`airflow_cfm` et `mode` dans
-`HVAC_PARAMETERS_BY_ZONE`); `motor_speed` ne correspond pas au débit `V̇` des
-équations et n'est pas utilisé. Les résultats occupés restent
-`unavailable` avec `official_pdf_power_units_unresolved` jusqu'à confirmation
-des unités et de la contradiction entre la formule de ventilateur et
-`0.281 W/cfm` dans la fiche énergétique au commit `59e0b3d`.
+Quand `HVAC_PARAMETERS_BY_ZONE` n'est pas configuré, le scénario expérimental
+utilise les hypothèses explicites `Vdot=480 CFM`, `v=400 CFM` (référence
+d'airflow des corrections existantes) et `mode=heating`. Elles ne sont pas des
+paramètres réels du bâtiment. Les rôles de `v` et `Vdot` sont déduits des
+ratios existants; cette interprétation reste une hypothèse puisque le notebook
+source n'est pas dans le dépôt. Le ventilateur suit
+`P_fan_W = 22.48 × (airflow_cfm × 0.00047194745 / 0.3)^2.75`; sa puissance est
+convertie de W en kW avant toute addition. Le compresseur et l'auxiliaire sont
+en kW; le bac de condensats vaut `0.150 kW` lorsqu'il est activé. `motor_speed`
+n'est pas utilisé comme débit. Les composantes négatives ou non finies sont
+indisponibles; le terme additif `0.001` est exclu car son sens et son unité ne
+sont pas établis. Le statut `partial` contient un sous-total expérimental
+(`partial_subtotal_*`), jamais un total de consommation. Le contrat liste les
+composantes incluses, les indisponibles, les unités, les hypothèses et la
+provenance `*_source`. L'occupation reste inconnue sans capteur et n'est pas
+requise pour calculer les composantes HVAC.
+
+L'actuel utilise les observations de température/humidité GRIDD et la météo
+actuelle Open-Meteo. `current_at` est conservé tel que fourni et accepté
+jusqu'à 15 minutes d'âge, conformément à la résolution de 15 minutes documentée
+pour ses conditions courantes; le snapshot lui-même doit rester frais. Les
+mesures intérieures conservent leurs contrôles de qualité, de fraîcheur et de
+cohérence de 5 minutes entre elles. H+1 utilise les prédictions intérieures IA
+et la météo Open-Meteo prévue à `target_at`; l'alignement reste à 5 minutes
+près et les vérifications de fraîcheur sont conservées. Sans correspondance,
+H+1 est indisponible.
 
 ```json
 {
@@ -198,7 +219,7 @@ des unités et de la contradiction entre la formule de ventilateur et
     "generated_at": "2026-11-15T18:00:00+00:00",
     "calculation_mode": "experimental",
     "current_status": "unavailable",
-    "current_missing_inputs": ["hvac_parameters.airflow_cfm"],
+    "current_missing_inputs": ["indoor_temperature"],
     "current": null,
     "future_h1_status": "unavailable",
     "future_h1_missing_inputs": ["indoor_h1_prediction"],
@@ -217,12 +238,10 @@ Les températures des capteurs et d'Open-Meteo restent en °C dans leurs
 événements d'origine. Le calcul convertit les températures absolues en °F à sa
 frontière; `T_iwb` est estimée depuis la température sèche intérieure et
 l'humidité relative avec l'approximation empirique de Stull (pression standard),
-et n'est pas assimilée à la température sèche. L'interprétation de la puissance,
-des coefficients du ventilateur et des unités HVAC du document reste à confirmer :
-les résultats et le dashboard demeurent donc explicitement expérimentaux.
-Pour H+1, la température et l'humidité intérieures proviennent de la prédiction
-persistée; l'occupation n'étant pas prédite, le calcul réutilise explicitement
-la dernière observation d'occupation et l'inclut dans ses avertissements.
+et n'est pas assimilée à la température sèche. Le statut `partial` n'inclut
+aucun champ de puissance/énergie totale. Pour H+1, l'occupation reste inconnue
+car elle n'est pas prédite; elle n'est pas remplacée par une observation
+ancienne ni par une valeur par défaut.
 
 ### `database` → modules
 

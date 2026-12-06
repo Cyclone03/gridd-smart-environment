@@ -1,131 +1,295 @@
-# GRIDD — Surveillance environnementale intérieure
+# GRIDD — Environnement intelligent
 
-GRIDD collecte, surveille et analyse les conditions d'un espace intérieur
-(température, humidité, occupation et niveau sonore) à partir des capteurs
-publiés sur Kafka. Des règles d'alarme configurables sont évaluées à chaque
-mesure.
+GRIDD collecte et analyse les conditions d'un environnement intérieur. Le
+projet relie les capteurs, les traitements métier, le stockage et une
+application web pour consulter les mesures, les alertes, les prévisions
+climatiques et les estimations énergétiques.
 
-Les mesures se consultent aussi en temps réel et sur une période choisie
-(historique, corrélations). Pas d'authentification pour le moment.
-
-Le dépôt contient **deux applications indépendantes**, chacune avec ses
-dépendances, sa configuration, son Dockerfile et son cycle de déploiement :
-
-| Application | Dossier | Technologies | Rôle |
-|---|---|---|---|
-| Frontend | [`apps/web/`](apps/web/README.md) | React 19, TypeScript, Vite, React Router, Recharts, serveur Node.js | Interface de consultation et de configuration |
-| API | [`apps/api/`](apps/api/README.md) | Django 5/6, Django REST Framework, Channels, PostgreSQL, Redis, Kafka ; TensorFlow (image IA) | Modules autonomes et r?utilisables reli?s par Kafka : ingestion, persistance, alarmes, temps r?el, pr?dictions IA, estimation HVAC, API REST et WebSocket |
-
-Elles communiquent **uniquement** par l'API documentée dans
-[`docs/api.md`](docs/api.md) : REST sous `/api/`, temps réel sur `/ws/dashboard/`.
+## Fonctionnement
 
 ```text
-Capteurs ──► Kafka ◄──► modules du backend (ingestion · database · alarms · energy · realtime)
-                              │ database : seul à écrire dans PostgreSQL
-                              ▼
-                  Routage REST /api/ + WS /ws/ ◄──── Frontend (Node.js, navigateur)
+Capteurs GRIDD ─► Kafka capteurs ─► Ingestion et validation ─┐
+                                                             │
+Open-Meteo ─────► Acquisition météo ─────────────────────────┤
+                                                             ▼
+                                                   Kafka interne
+                                                             │
+                                                             ▼
+                                                  Data Storage ─► PostgreSQL
+                                                             │
+                   ┌─────────────────────────────────────────┤
+                   ▼                    ▼                    ▼
+          Historique et alertes   Climate Prediction   HVAC Energy Estimation
+                   └──────────────────────────┬────────────────┘
+                                              ▼
+                                   API REST et WebSocket
+                                              ▼
+                                     Interface React
 ```
 
-Architecture détaillée : [`docs/architecture.md`](docs/architecture.md).
+1. **Acquisition** — les mesures des capteurs arrivent sur les topics Kafka
+   configurés. Le service d'ingestion vérifie leur format, leur unité, leur
+   zone, leur valeur et leur qualité. L'acquisition météo publie séparément
+   des instantanés issus d'Open-Meteo.
+2. **Distribution et stockage** — les événements validés passent par Kafka.
+   Data Storage les vérifie, les enregistre dans PostgreSQL et publie des
+   événements de persistance. Le traitement des observations est idempotent.
+3. **Services métier** — l'historique agrège les mesures, le service d'alarmes
+   évalue les règles configurées, Climate Prediction produit des prévisions
+   intérieures, et HVAC calcule des estimations à partir des données
+   disponibles.
+4. **Consultation** — l'API Django expose les ressources REST. Le WebSocket
+   transmet au tableau de bord les nouvelles observations, alertes, zones,
+   prédictions météo et estimations persistées.
 
-## Structure
+L'occupation correspond à un comptage pour l'espace **Laboratoire GRIDD**
+(`gridd`), distinct des six zones climatiques. Sans observation du capteur
+d'occupation, l'espace reste visible, mais sa valeur est indisponible.
 
-```text
-gridd/
-├── apps/
-│   ├── web/             # Frontend (voir apps/web/README.md)
-│   │   ├── src/         # components, views, layouts, routes, services,
-│   │   │                # requests, resources, composables, stores, …
-│   │   ├── server/      # serveur HTTP Node.js de production
-│   │   ├── tests/       # Vitest + Testing Library
-│   │   └── Dockerfile · docker-compose.yml · .env.example
-│   └── api/             # API Django (voir apps/api/README.md)
-│       ├── config/      # paramètres, routage HTTP et WebSocket
-│       ├── shared/      # kernel/ (noyau pur) + messagerie Kafka, topics, HTTP
-│       ├── modules/     # database, ingestion, alarms, observations, history,
-│       │                # realtime, health, simulator, ia — chacun : core/
-│       │                # (Python pur) + adapters/ + composition.py + README.md
-│       ├── tests/       # règles d'architecture, routage
-│       ├── docker/      # Dockerfile (cibles « api » et « ia »), point d'entrée
-│       └── docker-compose.yml · .env.example · requirements(-ia).txt
-├── docs/                # documentation technique
-└── .github/workflows/   # intégration continue
+Les prévisions climatiques sont expérimentales. Les estimations HVAC peuvent
+être partielles : elles ne représentent pas une consommation totale mesurée.
+Le chargement des scalers IA est soumis à la validation d'intégrité et à une
+approbation explicite de leurs empreintes; une correspondance SHA-256 seule
+n'établit pas la provenance d'un artefact.
+
+## Organisation du dépôt
+
+| Chemin | Responsabilité |
+|---|---|
+| [`ui/`](ui/README.md) | Interface React : tableau de bord, espaces, historique et alertes |
+| [`backend/`](backend/README.md) | Configuration Django, API, noyau partagé, outils et images Docker |
+| [`dt_data_management/`](dt_data_management/data_acquisition/README.md) | Ingestion des mesures, acquisition météo et stockage |
+| [`dt_data_distribution/`](dt_data_distribution/README.md) | Bus Kafka, abonnements et contrats de distribution |
+| [`dt_services/`](dt_services/README.md) | Historique, alertes, prédiction climatique et estimation HVAC |
+| [`docs/`](docs/architecture.md) | Documentation d'architecture, d'installation, d'API et d'événements |
+| [`docker-compose.yml`](docker-compose.yml) | Pile Docker locale complète |
+| [`docker-compose.integration.yml`](docker-compose.integration.yml) | Environnement Docker d'intégration isolé |
+
+Les services Django sont déployables comme processus distincts. Kafka transporte
+les événements entre eux; PostgreSQL est la persistance métier; Redis sert à la
+diffusion temps réel entre les processus Django et les connexions WebSocket.
+
+## Démarrage Docker local
+
+Prérequis : Docker avec Docker Compose. Le Compose racine démarre PostgreSQL,
+Redis, Kafka, l'API, les consommateurs, l'acquisition météo, Climate Prediction
+et l'interface web.
+
+Avant le démarrage, préparez les deux fichiers de configuration locaux :
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 ```
 
-## Démarrage complet (Docker local)
+Renseignez `DB_PASSWORD` dans le `.env` racine. Dans `backend\.env`, configurez
+les paramètres runtime nécessaires. Pour recevoir les données réelles GRIDD,
+configurez les paramètres `KAFKA_SENSORS_*` et placez le certificat CA à
+`backend\secret\gridd-kafka-ca.crt`. L'acquisition météo communique avec
+Open-Meteo. Le démarrage complet ci-dessous lance cette acquisition externe :
+vérifiez les destinations et l'autorisation réseau avant de l'utiliser.
 
-Depuis la racine du dépôt, une seule commande construit et démarre la pile
-locale isolée :
+Validez la configuration, puis démarrez la pile depuis la racine :
 
-```bash
+```powershell
+docker compose config --quiet
 docker compose up --build -d
+docker compose ps
 ```
 
-Elle démarre PostgreSQL local (volume dédié), Redis, Kafka KRaft, l'API Django
-(migrations et zones de base), les consommateurs Kafka, le module IA
-(`apps/api/modules/ia`, image `ia`) et le
-dashboard React. Les événements internes restent sur le Kafka local. Le
-conteneur `consumers` lit les paramètres du broker des capteurs dans le vrai
-fichier [`apps/api/.env`](apps/api/.env) et monte son certificat depuis
-`apps/api/secret/gridd-kafka-ca.crt`; ces fichiers ne sont ni copiés dans les
-images ni modifiés.
+Le service API du Compose local exécute les migrations et `seed_gridd` au
+démarrage. Cette configuration est destinée à un environnement local dédié :
+ne la lancez pas contre une base existante si ces opérations n'y sont pas
+autorisées. Le Compose ne génère pas de mesures simulées; sans données entrantes,
+les mesures et les prédictions correspondantes restent indisponibles.
 
-- Dashboard : <http://localhost:3000>
-- API et WebSocket : <http://localhost:8001> et `ws://localhost:8001`
-- Kafka local pour les producteurs sur l'hôte : `localhost:19092`
+Adresses locales par défaut :
 
-Arrêter sans supprimer les données persistées :
+| Composant | Adresse |
+|---|---|
+| Interface web | <http://localhost:3000> |
+| API Django | <http://localhost:8001/api/> |
+| Santé de l'API | <http://localhost:8001/api/health/> |
+| Administration Django | <http://localhost:8001/admin/> |
+| WebSocket du tableau de bord | `ws://localhost:8001/ws/dashboard/` |
+| Kafka local depuis l'hôte | `localhost:19092` |
 
-```bash
+Pour suivre les services et journaux :
+
+```powershell
+docker compose ps
+docker compose logs -f api kafka-consumer external-data-acquisition climate-prediction web
+```
+
+Arrêtez les conteneurs en conservant les volumes :
+
+```powershell
 docker compose down
 ```
 
-Les volumes nommés sont conservés. Ne faire `docker compose down -v` que si
-la suppression explicite de la base locale, du ledger IA et des données Kafka
-est souhaitée.
+Les volumes PostgreSQL, Redis, Kafka et l'état des prédictions sont persistants.
+`docker compose down -v` les supprime; ne l'utilisez que si leur effacement est
+voulu.
 
-**Aucune mesure simulée n'est créée.** Le compose initialise les six zones et
-leurs capteurs, mais le worker attend des observations réelles arrivant sur
-le broker capteurs configuré dans `apps/api/.env`. Les observations reçues
-seront traitées par les modules et persistées dans PostgreSQL local; les
-événements internes ne sont pas publiés sur le broker capteurs. Sans nouvelles
-mesures réelles, il ne publiera pas de prédiction. Les prédictions restent
-expérimentales. De plus, le
-chargement des scalers `.joblib` est volontairement non autorisé dans cette
-configuration tant que leurs empreintes exactes n'ont pas reçu une approbation
-explicite.
+### Démarrer un service de la pile locale
 
-Suivi de démarrage et diagnostic :
+Toutes les commandes ci-dessous sont à lancer depuis la racine du dépôt, après
+avoir préparé `.env` et `backend\.env`. Compose démarre automatiquement les
+dépendances déclarées (`depends_on`) du service demandé.
 
-```bash
+| Service | Rôle | Commande |
+|---|---|---|
+| `postgres` | Base de données métier | `docker compose up -d postgres` |
+| `redis` | Diffusion temps réel | `docker compose up -d redis` |
+| `kafka` | Bus d'événements interne | `docker compose up -d kafka` |
+| `api` | API Django, WebSocket et admin; exécute migrations et `seed_gridd` au démarrage | `docker compose up -d api` |
+| `kafka-consumer` | Consommateurs ingestion, database, alarmes et autres modules | `docker compose up -d kafka-consumer` |
+| `climate-prediction` | Prédictions climatiques | `docker compose up -d climate-prediction` |
+| `external-data-acquisition` | Acquisition météo Open-Meteo (Internet) | `docker compose up -d external-data-acquisition` |
+| `web` | Interface React | `docker compose up -d web` |
+
+Pour reconstruire l'image d'un service après un changement de code, ajoutez
+`--build` avant `-d`, par exemple `docker compose up --build -d web`. Pour
+suivre ou redémarrer un service :
+
+```powershell
 docker compose ps
-docker compose logs -f api consumers ai-prediction web
+docker compose logs -f api
+docker compose restart api
 ```
 
-Pour un environnement de développement sans Docker, voir
-[`docs/installation.md`](docs/installation.md).
+Le Compose racine démarre `external-data-acquisition` avec la pile complète et
+peut appeler Open-Meteo. Si cette acquisition n'est pas autorisée, démarrez
+uniquement les services voulus avec les commandes du tableau et omettez
+`external-data-acquisition`.
+
+### Démarrer l'environnement d'intégration isolé
+
+L'environnement d'intégration utilise un projet Docker et des volumes distincts
+de `gridd-local`. Il ne lance pas de migration ni de seed (`RUN_MIGRATIONS=false`)
+et utilise la passerelle `http://127.0.0.1:18081`.
+
+Le fichier `backend\.env` est nécessaire aux commandes Compose d'intégration.
+S'il n'existe pas, créez-le une fois, puis renseignez les valeurs locales sans
+versionner le fichier :
+
+```powershell
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
+```
+
+Le Compose vérifie les variables `KAFKA_SENSORS_*` et le chemin du certificat
+même si le profil `sensor-bridge` n'est pas activé. Renseignez donc dans ce
+fichier `KAFKA_SENSORS_BOOTSTRAP_SERVERS`, `KAFKA_SENSORS_SECURITY_PROTOCOL`,
+`KAFKA_SENSORS_SASL_MECHANISM`, `KAFKA_SENSORS_USERNAME`,
+`KAFKA_SENSORS_PASSWORD` et `KAFKA_SENSORS_CA_CERT_PATH`. Le dernier doit
+désigner le certificat CA local; les identifiants ne doivent pas apparaître
+dans les commandes ni dans Git. Ces paramètres sont utilisés par le pont
+lorsqu'il est activé pour lire les capteurs GRIDD.
+
+Pour activer le pont de capteurs GRIDD, gardez ces variables correctement
+configurées et vérifiez que le certificat est accessible au chemin indiqué.
+
+Démarrage des services applicatifs, de leurs dépendances et du pont capteurs :
+
+```powershell
+docker compose --env-file backend\.env -p gridd-itest-20261205-1539 -f docker-compose.integration.yml --profile application --profile sensor-bridge up -d
+```
+
+Ajoutez `--build` avant `-d` si les images doivent être construites ou
+reconstruites. La commande n'active pas le profil `open-meteo`.
+
+Pour démarrer un service d'intégration seul, utilisez le même préfixe puis le
+profil et le nom du service indiqués ici :
+
+```powershell
+docker compose --env-file backend\.env -p gridd-itest-20261205-1539 -f docker-compose.integration.yml <profils> up -d <service>
+```
+
+Remplacez `<profils>` et `<service>` par les valeurs du tableau (omettre
+`<profils>` pour les services sans profil).
+
+Le service `sensor-bridge` n'a pas de dépendances Compose déclarées et son
+profil n'active pas `application`. Pour le lancer seul, démarrez d'abord
+explicitement les services internes nécessaires; la commande complète ci-dessus
+active les deux profils et démarre les services applicatifs avec leurs
+dépendances.
+
+| Service(s) | Profil à ajouter avant `up -d` | Dépendances `depends_on` démarrées automatiquement |
+|---|---|---|
+| `postgres`, `redis`, `kafka` | aucun | aucune |
+| `api` | `--profile application` | PostgreSQL, Redis et Kafka |
+| `gateway` | `--profile application` | API |
+| `kafka-consumer` | `--profile application` | API et Kafka |
+| `climate-prediction` | `--profile application` | API, consommateur et Kafka |
+| `web` | `--profile application` | API |
+| `sensor-bridge` | `--profile sensor-bridge` | aucune; les dépendances doivent être démarrées séparément |
+| `external-data-acquisition` | `--profile application --profile open-meteo` | API et Kafka; accès Internet requis |
+
+Exemple pour démarrer uniquement l'API d'intégration et ses dépendances :
+
+```powershell
+docker compose --env-file backend\.env -p gridd-itest-20261205-1539 -f docker-compose.integration.yml --profile application up -d api
+```
+
+Le profil `open-meteo` est facultatif : ne l'ajoutez que si l'acquisition
+externe est autorisée. Pour consulter l'état et les journaux de l'intégration :
+
+```powershell
+docker compose --env-file backend\.env -p gridd-itest-20261205-1539 -f docker-compose.integration.yml ps
+docker compose --env-file backend\.env -p gridd-itest-20261205-1539 -f docker-compose.integration.yml logs -f api web
+```
+
+N'utilisez pas `down -v` pour arrêter l'intégration : l'option supprime ses
+volumes persistants. Gardez les deux Compose séparés; `docker-compose.yml`
+correspond à `gridd-local`, tandis que `docker-compose.integration.yml` utilise
+le projet `gridd-itest-20261205-1539`.
+
+## Développement et tests
+
+Les instructions d'installation locale, y compris les modes sans Docker et
+avec Kafka, sont dans [`docs/installation.md`](docs/installation.md).
+
+Tests backend :
+
+```powershell
+Push-Location backend
+python manage.py check
+python manage.py test
+Pop-Location
+```
+
+Tests frontend :
+
+```powershell
+Push-Location ui
+npm ci
+npm run typecheck
+npm test
+npm run build
+Pop-Location
+```
+
+Le simulateur de développement publie des observations synthétiques; il ne
+représente pas une mesure de capteur réel. Consultez la documentation avant de
+l'utiliser avec un broker partagé.
 
 ## Documentation
 
-| Document | Contenu |
+| Document | Sujet |
 |---|---|
-| [`docs/architecture.md`](docs/architecture.md) | Architecture modulaire, flux, règles, décisions |
-| [`docs/events.md`](docs/events.md) | Topics Kafka et contrat des événements |
-| [`docs/installation.md`](docs/installation.md) | Installation locale pas à pas |
-| [`docs/deployment.md`](docs/deployment.md) | Déploiement Docker et production |
-| [`docs/api.md`](docs/api.md) | Contrat de l'API REST et WebSocket |
+| [`docs/architecture.md`](docs/architecture.md) | Composants et flux de données |
+| [`docs/events.md`](docs/events.md) | Topics Kafka et formats des événements |
+| [`docs/api.md`](docs/api.md) | API REST et WebSocket |
+| [`docs/installation.md`](docs/installation.md) | Installation et développement local |
+| [`docs/deployment.md`](docs/deployment.md) | Déploiement |
+| [`docs/alarms.md`](docs/alarms.md) | Règles d'alarme |
 | [`docs/charts.md`](docs/charts.md) | Graphiques et périodes d'observation |
-| [`docs/alarms.md`](docs/alarms.md) | Règles d'alarme : configuration et évaluation |
+| [`dt_services/climate_prediction/README.md`](dt_services/climate_prediction/README.md) | Modèles, artefacts et prédictions |
+| [`dt_services/hvac_energy_estimation/README.md`](dt_services/hvac_energy_estimation/README.md) | Entrées et estimations HVAC |
 
-## Vérifications
+## Sécurité
 
-```bash
-cd apps/api && python manage.py test
-cd apps/web && npm run typecheck && npm test
-```
-
-## Données sensibles
-
-Ne jamais versionner `.env`, `secrets/`, un certificat ni des identifiants
-Kafka : ces chemins sont exclus par `.gitignore` et par les `.dockerignore`.
-Tout ce qui est transmis au navigateur (configuration du frontend) est public.
+L'API et l'interface ne fournissent pas encore d'authentification. En
+production, limitez leur accès par le réseau ou un proxy sécurisé. Ne versionnez
+jamais les fichiers `.env`, les certificats, les identifiants Kafka ou d'autres
+secrets. Toute configuration transmise au navigateur est publique.

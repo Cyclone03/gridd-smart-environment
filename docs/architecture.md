@@ -2,36 +2,26 @@
 
 ## Vue d'ensemble
 
-GRIDD est composé de deux applications déployées séparément : l'API
-(`apps/api`) et le frontend (`web`). Le backend est organisé en **modules
-autonomes** qui ne communiquent **que par Kafka**.
+GRIDD LAB DT est organisé en quatre couches logiques : DT Services, DT Data
+Management, DT Data Distribution et DT UI. Le code technique Django est dans
+`backend/`; les couches métier sont à la racine dans `dt_services/`,
+`dt_data_management/` et `dt_data_distribution/`. Le frontend est dans
+`ui/`.
 
 ```text
-                         ┌───────────────────────────┐
-                         │         Capteurs          │   (ou simulateur)
-                         └─────────────┬─────────────┘
-                                       │ topics capteurs gridd.obs.*
-┌──────────────────────────────────────▼──────────────────────────────────────────┐
-│                                     Kafka                                       │
-│  ingestion.observations · alarms.* · database.* · ai_prediction.events       │
-└────┬──────▲──────────┬──────▲─────────────┬──────▲──────────┬──────▲────────────┘
-     │      │          │      │             │      │          │      │
-┌────┼──────┼──────────┼──────┼─────────────┼──────┼──────────┼──────┼────────────┐
-│    ▼      │          ▼      │             ▼      │          ▼      │  Backend   │
-│ ┌─────────┴──┐ ┌─────────────┴──┐ ┌────────────────┴─┐ ┌─────────────┴──┐         │
-│ │ ingestion  │ │   database     │ │     alarms       │ │   realtime     │         │
-│ │ (capteurs) │ │ (seul à écrire)│ │ règles, alertes  │ │ WebSocket      │         │
-│ └────────────┘ └───────┬────────┘ └────────┬─────────┘ └───────┬────────┘         │
-│                        │ PostgreSQL        │                    │                 │
-│          observations · history · health · ia (image Docker séparée)          │
-│ ┌──────────────────────┴───────────────────┴────────────────────┴───────────────┐ │
-│ │              Routage : config/urls.py (REST) · config/asgi.py (WS)            │ │
-│ └───────────────────────────────────────▲───────────────────────────────────────┘ │
-└─────────────────────────────────────────┼─────────────────────────────────────────┘
-                                          │ HTTPS + WSS
-                         ┌────────────────┴──────────┐
-                         │      Frontend (web/)      │
-                         └───────────────────────────┘
+Capteurs GRIDD ──► GRIDD Data Acquisition ──┐
+Open-Meteo ──────► External Data Acquisition├──► DT Data Distribution (Kafka)
+                                              │                  │
+                 Data Storage (PostgreSQL) ◄──┴──────────────────┘
+                      │
+                      ├──► Monitoring and History
+                      ├──► Anomaly Detection and Alerts
+                      ├──► Climate Prediction
+                      └──► HVAC Energy Estimation
+                                │
+                      API REST / WebSocket
+                                │
+                 Climate Optimization UI (React)
 ```
 
 ## Analyse de l'existant et décisions
@@ -46,55 +36,51 @@ diffusait. Kafka n'était utilisé qu'en entrée et tous les composants
 
 | Élément existant | Décision | Destination |
 |---|---|---|
-| Modèles et migrations `core` | **Conservés** à l'identique (label `core` gardé : tables, historique des migrations et permissions `core.*_alarmrule` inchangés). Ajout d'`Observation.event_id` (idempotence). | `modules/database/models/`, `modules/database/migrations/` |
-| Catalogue des mesures (`metrics.py`) | **Déplacé** dans le noyau partagé, découpé en classes | `shared/kernel/metrics/` |
+| Modèles et migrations `core` | **Conservés** à l'identique (label `core` gardé : tables, historique des migrations et permissions `core.*_alarmrule` inchangés). Ajout d'`Observation.event_id` (idempotence). | `dt_data_management/data_storage/models/`, `dt_data_management/data_storage/migrations/` |
+| Catalogue des mesures (`metrics.py`) | **Déplacé** dans le noyau partagé, découpé en classes | `backend/shared/kernel/metrics/` |
 | `services.ingest_observation` (ingestion + qualité + alarmes + diffusion) | **Refactorisé** : ingestion et qualité dans `ingestion`, persistance dans `database`, alarmes dans `alarms`, diffusion dans `realtime`, reliés par Kafka | 4 modules |
-| `kafka.py`, `consume_kafka` | **Supprimés**, remplacés par `SensorMessageParser` (même format accepté) et `run_consumers` (tous les modules) | `modules/ingestion/`, `shared/messaging/` |
-| `alarm_engine.py` | **Conservé** dans sa logique, découpé : évaluation pure (`ConditionEvaluator`, `AlarmStateMachine`, `RuleChangePolicy`) et services qui publient les décisions | `modules/alarms/` |
-| `history.py`, vue `zone_history` | **Conservés**, découpés : `PeriodParser`, `BucketAggregator`, `HistoryStatistics`, service, contrôleur | `modules/history/` |
+| `kafka.py`, `consume_kafka` | **Supprimés**, remplacés par `SensorMessageParser` (même format accepté) et `run_consumers` (tous les modules) | `dt_data_management/data_acquisition/gridd_data_acquisition/`, `dt_data_distribution/messaging/` |
+| `alarm_engine.py` | **Conservé** dans sa logique, découpé : évaluation pure (`ConditionEvaluator`, `AlarmStateMachine`, `RuleChangePolicy`) et services qui publient les décisions | `dt_services/anomaly_detection_and_alerts/` |
+| `history.py`, vue `zone_history` | **Conservés**, découpés : `PeriodParser`, `BucketAggregator`, `HistoryStatistics`, service, contrôleur | `dt_services/monitoring_and_history/history/` |
 | `api.py`, `alarm_api.py` | **Refactorisés** en contrôleurs minces + services (cœur) + repositories (adaptateurs), contrat REST identique | `observations`, `alarms`, `health` |
 | `auth_api.py`, jetons, permissions | **Supprimés** (pas d'authentification pour le moment) ; page de connexion retirée du frontend | — |
 | Confort thermique et estimation énergétique | Retirés des services actifs; schéma historique conservé pour préserver les données | — |
-| Validation métier des règles dans le serializer | **Déplacée** dans `AlarmRuleValidator` (logique pure) | `modules/alarms/core/domain/` |
-| `realtime.py`, `consumers.py` (Channels) | **Déplacés** ; la diffusion part désormais des faits persistés | `modules/realtime/` |
-| Simulateur (écrivait en base) | **Refactorisé** : publie sur les topics capteurs comme un vrai capteur | `modules/simulator/` |
-| Admin Django | **Conservé**, une classe par fichier | `modules/database/admin/` |
+| Validation métier des règles dans le serializer | **Déplacée** dans `AlarmRuleValidator` (logique pure) | `dt_services/anomaly_detection_and_alerts/core/domain/` |
+| `realtime.py`, `consumers.py` (Channels) | **Déplacés** ; la diffusion part désormais des faits persistés | `dt_services/monitoring_and_history/realtime/` |
+| Simulateur (écrivait en base) | **Refactorisé** : publie sur les topics capteurs comme un vrai capteur | `backend/tools/simulator/` |
+| Admin Django | **Conservé**, une classe par fichier | `dt_data_management/data_storage/admin/` |
 | Frontend `web/` | Déployé séparément; les routes confort thermique et énergie ont été retirées | — |
 
-## Modules
+## Composants de l'architecture cible
 
-| Module | Responsabilité | Kafka : lit → publie | API |
-|---|---|---|---|
-| `ingestion` | Lire les mesures capteurs, valider (capteur, unité, valeur), contrôler la qualité | capteurs → `ingestion.observations` | — |
-| `database` | **Seul module qui écrit en base** : observations, zones, capteurs, alertes, états et règles | `DATABASE_SUBSCRIBED_TOPICS` → `database.events`, `database.replies` | admin Django |
-| `alarms` | Règles d'alarme (CRUD), évaluation, alertes de qualité, consultation des alertes | `database.events` → `alarms.events`, `alarms.commands` | `/api/alarm-rules/`, `/api/alerts/` |
-| `realtime` | Diffuser aux navigateurs les faits persistés (mesures, alertes) | `database.events` → (WebSocket) | `/ws/dashboard/`, `/ws/zones/<code>/` |
-| `observations` | Consulter zones, capteurs et mesures | — | `/api/zones/`, `/api/sensors/`, `/api/observations/` |
-| `history` | Historique agrégé sur une période | — | `/api/zones/<code>/history/` |
-| `health` | Santé du processus | — | `/api/health/` |
-| `simulator` | Mesures de démonstration | → topics capteurs | — |
-| `ia` | Prédictions climatiques H+1 par zone (Keras) et météo Open-Meteo ; image Docker `ia` | → `ai_prediction.events` | — (`run_ai_predictions`) |
+| Couche | Package physique | Responsabilité |
+|---|---|---|
+| DT Services | `dt_services/monitoring_and_history/` | Consultation, historique, agrégations et WebSocket |
+| DT Services | `dt_services/anomaly_detection_and_alerts/` | Règles, détection, génération et résolution des alertes |
+| DT Services | `dt_services/climate_prediction/` | Modèles IA, inférence et prédictions H+1 |
+| DT Services | `dt_services/hvac_energy_estimation/` | Estimations énergétiques HVAC |
+| DT Data Management | `dt_data_management/data_acquisition/gridd_data_acquisition/` | Réception et validation des mesures des capteurs GRIDD |
+| DT Data Management | `dt_data_management/data_acquisition/external_data_acquisition/` | Collecte Open-Meteo et publication des snapshots |
+| DT Data Management | `dt_data_management/data_storage/` | Modèles, migrations et persistance PostgreSQL; seul écrivain métier |
+| DT Data Distribution | `dt_data_distribution/` | Client Kafka, bus, abonnements et commandes de distribution |
+| DT UI | `ui/` | Interface React existante |
+| Transversal | `backend/support/health/`, `backend/tools/simulator/`, `backend/shared/` | Santé, simulateur de développement, contrats et noyau commun |
 
-`shared/` n'est pas un module :
+`backend/shared/` contient les composants transversaux. `backend/shared/kernel/` est le noyau
+pur (bibliothèque standard uniquement) et fournit les types d'événements,
+catalogues, périodes, statuts et horodatages. `dt_data_distribution/`
+porte le bus Kafka et mémoire; les adaptateurs propres à chaque service gardent
+leurs producteurs et consommateurs.
 
-- `shared/kernel/` est le **noyau pur** (bibliothèque standard uniquement) :
-  enveloppe et types d'événements, catalogue des mesures, périodes d'analyse,
-  statuts partagés (`QualityStatus`, `AlertSeverity`…), horodatages. C'est le
-  seul code partagé qu'un cœur de module peut importer ;
-- le reste (`messaging/`, `contracts/topics.py`, `http/`, `caching/`) est
-  l'infrastructure Django/Kafka, utilisée par les adaptateurs.
+Chaque composant métier décrit son contrat dans le `README.md` de son package.
 
-Chaque module documente son contrat d'intégration dans
-`modules/<module>/README.md`.
+### Organisation interne des services (architecture hexagonale)
 
-### Organisation interne d'un module (architecture hexagonale)
-
-Chaque module est **indépendant et réutilisable** : son cœur ne connaît ni
-Django, ni Kafka, ni les autres modules. Il peut être copié dans un autre projet
-avec `shared/kernel/`, en ne remplaçant que les adaptateurs.
+Les cœurs métier ne connaissent ni Django, ni Kafka, ni les autres services.
+Les adaptateurs relient les cas d'usage aux infrastructures de ce projet.
 
 ```text
-modules/<module>/
+<service>/
 ├── README.md        contrat : rôle, ports, événements entrants/sortants, endpoints, réglages
 ├── apps.py          déclaration Django + abonnements Kafka (subscriptions())
 ├── composition.py   racine de composition : construit les services avec leurs adaptateurs
@@ -112,9 +98,10 @@ modules/<module>/
 └── tests/
 ```
 
-Le module `database` possède en plus `models/`, `migrations/` et `admin/`
-(emplacements imposés par Django). Le module `ia` ajoute `core/inference/`
-(contrat des modèles, artefacts, prédiction), `core/errors/` et `artifacts/`.
+`dt_data_management/data_storage/` possède en plus `models/`, `migrations/` et `admin/`
+(emplacements imposés par Django). `climate_prediction/` ajoute
+`core/inference/` et `artifacts/`. Les applications Django internes à
+`monitoring_and_history` restent des sous-packages d'une même couche logique.
 
 Sens des dépendances : `adapters/` → `core/` ← `composition.py` ; `apps.py`,
 les contrôleurs et les commandes obtiennent leurs services par
@@ -163,21 +150,21 @@ réception de `alarm_rule.changed`.
 
 ## Règles de conception (vérifiées par les tests)
 
-`tests/test_architecture.py` échoue si :
+`backend/tests/test_architecture.py` échoue si :
 
 - un fichier contient plus d'une classe ;
-- un module importe un autre module (seule la lecture du schéma
-  `modules.database.models` est autorisée, et seulement hors du cœur) ;
-- le cœur d'un module (`core/`) importe Django, DRF, Channels, Kafka, un autre
-  module ou l'infrastructure `shared` (seul `shared.kernel` est permis) ;
-- `shared/kernel/` importe autre chose que la bibliothèque standard ;
-- un module autre que `database` écrit en base (`save`, `create`, `update`,
+- un service importe un autre service (seule la lecture du schéma
+  `dt_data_management.data_storage.models` est autorisée, et seulement hors du cœur) ;
+- le cœur d'un service (`core/`) importe Django, DRF, Channels, Kafka, un autre
+  service ou l'infrastructure `shared` (seul `shared.kernel` est permis) ;
+- `backend/shared/kernel/` importe autre chose que la bibliothèque standard ;
+- un composant autre que Data Storage écrit en base (`save`, `create`, `update`,
   `delete`…) ;
 - un contrôleur importe un adaptateur de persistance, des modèles ou `django.db` ;
-- un module installé n'a pas `README.md`, `apps.py`, `composition.py`,
+- un service installé n'a pas `README.md`, `apps.py`, `composition.py`,
   `core/` et `adapters/`.
 
-`tests/test_shared_vocabulary.py` vérifie que les valeurs du noyau
+`backend/tests/test_shared_vocabulary.py` vérifie que les valeurs du noyau
 (`QualityStatus`, `AlertSeverity`, `ZoneType`…) sont exactement celles des
 `TextChoices` des modèles.
 
@@ -185,11 +172,11 @@ réception de `alarm_rule.changed`.
 
 | `EVENT_BUS` | Usage | Fonctionnement |
 |---|---|---|
-| `kafka` | production, Docker | publication sur Kafka ; `manage.py run_consumers` exécute les consommateurs (un thread et un consumer group `<préfixe>.<module>` par module) |
+| `kafka` | production, Docker | publication sur Kafka ; `manage.py run_consumers` exécute les abonnements (un thread et un consumer group par nom d'abonnement existant) |
 | `memory` | tests, développement sans Kafka | bus synchrone en mémoire : tous les abonnements sont branchés dans le processus qui publie |
 
-Les modules ne voient que des abstractions (`EventPublisher`, `EventHandler`,
-`CommandGateway`) : passer de l'un à l'autre ne change aucun module.
+Les services ne voient que des abstractions (`EventPublisher`, `EventHandler`,
+`CommandGateway`) : passer de l'un à l'autre ne change aucun contrat métier.
 
 Livraison **au moins une fois** : un consommateur valide l'offset après
 traitement ; une erreur transitoire est réessayée (`KAFKA_MAX_ATTEMPTS`), un
@@ -198,9 +185,9 @@ message invalide est journalisé puis ignoré. La persistance est idempotente
 
 ### Cohérence
 
-Avec Kafka, la base n'est mise à jour qu'après le passage par le module
-`database`. Un module qui dépend de son propre état publié (état des règles
-pour `alarms`, historique récent d'un capteur pour `ingestion`) garde donc une
+Avec Kafka, la base n'est mise à jour qu'après le passage par Data Storage.
+Un service qui dépend de son propre état publié (état des règles dans
+Anomaly Detection and Alerts, historique récent d'un capteur dans GRIDD Data Acquisition) garde donc une
 vue locale (stores, dans `adapters/persistence/`), initialisée depuis la base et alimentée par ses propres
 décisions. Les messages d'une même zone partagent la même clé de partition et
 sont traités dans l'ordre. Avec le bus mémoire, la base est déjà à jour et
@@ -208,7 +195,7 @@ cette vue locale est désactivée.
 
 Conséquences :
 
-- `ingestion` et `alarms` tournent chacun en **une seule instance** (un
+- GRIDD Data Acquisition et Anomaly Detection and Alerts tournent chacun en **une seule instance** (un
   événement `alarm_rule.changed` n'est remis qu'à une instance du groupe) ;
 - avec Kafka, la réponse à une modification de règle est renvoyée dès que la
   règle est enregistrée ; la clôture des alertes en cours suit quelques
@@ -221,36 +208,46 @@ Conséquences :
   déjà une alerte de qualité.
 - **Pas d'authentification pour le moment** : l'API et l'interface sont ouvertes ; à protéger par le réseau ou un proxy.
 
-## Frontend (`web`)
+## Climate Optimization UI
 
-Inchangé par cette refonte. Voir [`web/README.md`](../web/README.md) :
+Le frontend React est dans
+[`ui/`](../ui/README.md) :
 `View` → `composable` → `service` → `requests/httpClient` → API.
 
-## Module IA
+## Climate Prediction et acquisition météo
 
-Le service de prédiction est le module `modules/ia` de l'API : même code,
-même configuration, même bus, mais une image Docker dédiée (cible `ia` du
-Dockerfile, `requirements-ia.txt`) pour que TensorFlow ne charge pas l'image
-de l'API. Son planificateur (`manage.py run_ai_predictions`) lit les
-dernières mesures directement en base (ou par l'API REST), appelle
-Open-Meteo, exécute un modèle par zone et publie
-`climate_prediction.generated` / `weather_snapshot.generated` ; `database`
-les persiste et `realtime` les diffuse. Détails : `apps/api/modules/ia/README.md`.
+Climate Prediction (`dt_services/climate_prediction`) charge les modèles,
+lit les observations et snapshots météo persistés, puis publie
+`climate_prediction.generated`. External Data Acquisition
+(`dt_data_management/data_acquisition/external_data_acquisition`) acquiert périodiquement
+Open-Meteo et publie `weather_snapshot.generated` sur le topic historique.
+Data Storage persiste les deux événements et Monitoring and History distribue
+les données persistées.
+
+Les services Compose `external-data-acquisition` et `climate-prediction`
+fonctionnent dans des conteneurs distincts : le premier utilise l'image légère
+`api`, le second l'image `climate-prediction` et
+`requirements-climate-prediction.txt`. Les noms des topics, groupes de
+consommateurs et payloads Kafka sont inchangés. Détails :
+`dt_services/climate_prediction/README.md` et
+`dt_data_management/data_acquisition/external_data_acquisition/README.md`.
 
 ## Évolutivité
 
 - **Nouveau paramètre mesuré** : choix dans `Sensor.SensorType`, entrée dans
-  `shared/kernel/metrics/metric_catalog.py`, topic capteur dans la
+  `backend/shared/kernel/metrics/metric_catalog.py`, topic capteur dans la
   configuration ; côté frontend, `constants/metrics.ts`.
-- **Nouvel opérateur** : `shared/kernel/metrics/operator.py` et
-  `modules/alarms/core/domain/condition_evaluator.py`.
-- **Nouveau module** : dossier `modules/<nom>/` avec `README.md`, `apps.py`
+- **Nouvel opérateur** : `backend/shared/kernel/metrics/operator.py` et
+  `dt_services/anomaly_detection_and_alerts/core/domain/condition_evaluator.py`.
+- **Nouveau service métier** : dossier sous `dt_services/` ou
+  `dt_data_management/data_acquisition/`, avec `README.md`, `apps.py`
   (`ModuleConfig`, abonnements dans `subscriptions()`), `composition.py`,
   `core/` et `adapters/` ; inscription dans `INSTALLED_APPS`, routes
-  (`adapters/http/urls.py`) ajoutées à `config/urls.py`. S'il doit écrire en
-  base, il publie un événement et `database` reçoit un writer.
-- **Réutiliser un module ailleurs** : copier `modules/<nom>/` et
-  `shared/kernel/` ; garder le cœur et réécrire les adaptateurs (ou garder ceux
-  de Django avec `shared/` si le projet hôte est aussi un projet Django).
+  (`adapters/http/urls.py`) ajoutées à `backend/config/urls.py`. Pour écrire en
+  base, le service publie un événement et Data Storage le persiste.
+- **Réutiliser un service ailleurs** : copier le package correspondant et
+  `backend/shared/kernel/` ; garder le cœur et réécrire les adaptateurs (ou garder ceux
+  de Django avec `dt_data_distribution/` et `backend/shared/` si le projet hôte
+  est aussi un projet Django).
 - **Séparer les consommateurs** : `run_consumers --module database`, etc.,
   un processus par module si la charge le demande (voir « Cohérence »).
