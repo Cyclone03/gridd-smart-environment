@@ -6,8 +6,10 @@ définie ici. L'interface distincte est dans ``ui``.
 
 from django.contrib import admin
 from django.urls import include, path
+from .views import csrf_token
 
 urlpatterns = [
+    path("csrf/", csrf_token, name="csrf-token"),
     path("admin/", admin.site.urls),
     path("api/", include("support.health.adapters.http.urls")),
     path("api/", include("dt_services.monitoring_and_history.history.adapters.http.urls")),
