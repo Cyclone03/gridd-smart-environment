@@ -40,7 +40,7 @@ services:
       retries: 3
       start_period: 40s
     volumes:
-      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+      - ../files/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
 
   kafka-consumer:
     <<: *api-image
@@ -53,7 +53,7 @@ services:
       KAFKA_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
       KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
     volumes:
-      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+      - ../files/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
     command: ["python", "manage.py", "run_consumers"]
     # Fichier mis à jour toutes les 10 s tant que tous les modules avancent ;
     # un module bloqué plus de KAFKA_CONSUMER_STALL_SECONDS arrête le processus
@@ -99,7 +99,7 @@ services:
       KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
     command: ["python", "manage.py", "run_ai_predictions"]
     volumes:
-      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+      - ../files/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
       # Registre des prédictions publiées et battement de cœur : doit survivre
       # aux redéploiements (sinon une prédiction peut être republiée).
       - ai-prediction-state:/var/lib/ai-predictions
@@ -125,7 +125,7 @@ services:
       KAFKA_SENSORS_CA_CERT_PATH: /app/secrets/gridd-kafka-ca.crt
     command: ["python", "manage.py", "run_weather_acquisition"]
     volumes:
-      - ./backend/secret/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
+      - ../files/gridd-kafka-ca.crt:/app/secrets/gridd-kafka-ca.crt:ro
     # L'image API a un healthcheck HTTP inadapté; aucun heartbeat d'acquisition
     # n'est encore exposé par le worker.
     healthcheck:
