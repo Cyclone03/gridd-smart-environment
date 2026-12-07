@@ -1,4 +1,3 @@
-
 #!/bin/sh
 
 # Point d'entrée du conteneur API.
@@ -39,6 +38,7 @@ if [ "${CREATE_SUPERUSER:-false}" = "true" ]; then
 
     python manage.py shell <<'PY'
 import os
+
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
