@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, login, logout
+from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework.authentication import SessionAuthentication
@@ -23,6 +24,7 @@ class AlarmAdminSessionController(APIView):
                 "authenticated": bool(user and user.is_authenticated),
                 "is_admin": is_admin,
                 "username": user.get_username() if is_admin else None,
+                "csrf_token": get_token(request),
             }
         )
 
@@ -37,7 +39,16 @@ class AlarmAdminSessionController(APIView):
             return Response({"detail": "Accès administrateur refusé."}, status=403)
 
         login(request, user)
-        return Response({"authenticated": True, "is_admin": True, "username": user.get_username()})
+        # login() renouvelle le jeton CSRF : le nouveau est renvoyé au frontend,
+        # qui en a besoin pour les écritures suivantes (règles d'alarme).
+        return Response(
+            {
+                "authenticated": True,
+                "is_admin": True,
+                "username": user.get_username(),
+                "csrf_token": get_token(request),
+            }
+        )
 
     def delete(self, request):
         logout(request)

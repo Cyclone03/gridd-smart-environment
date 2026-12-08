@@ -1,15 +1,11 @@
-import { buildApiUrl } from "./config";
+import { request, setCsrfToken } from "./httpClient";
 
+/**
+ * Dépose le cookie CSRF de l'API et mémorise le jeton renvoyé dans le corps
+ * (indispensable quand l'API est sur un autre sous-domaine que le frontend).
+ * Passe par /api/ pour être relayé par le proxy Vite et les reverse proxys.
+ */
 export async function initializeCsrf(): Promise<void> {
-  const response = await fetch(buildApiUrl("/csrf/"), {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error("Impossible d'initialiser la protection CSRF.");
-  }
+  const body = await request<{ csrf_token?: string }>("/api/csrf/");
+  setCsrfToken(body.csrf_token);
 }

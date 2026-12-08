@@ -54,6 +54,23 @@ describe("request", () => {
     }
   });
 
+  it("utilise le jeton CSRF renvoyé par l'API quand son cookie est illisible (autre sous-domaine)", async () => {
+    window.__GRIDD_CONFIG__ = { API_URL: "https://api.example.org" };
+    const { fetchMock } = mockApi((call) =>
+      call.method === "GET"
+        ? { body: { authenticated: false, is_admin: false, username: null, csrf_token: "jeton-initial" } }
+        : { body: { authenticated: true, is_admin: true, username: "admin", csrf_token: "jeton-renouvele" } },
+    );
+    expect(document.cookie).not.toContain("csrftoken=");
+
+    await getAdminSession();
+    await loginAdmin("admin", "test-password");
+    await request("/api/alarm-rules/", { method: "POST", body: {} });
+
+    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ "X-CSRFToken": "jeton-initial" });
+    expect(fetchMock.mock.calls[2][1]?.headers).toMatchObject({ "X-CSRFToken": "jeton-renouvele" });
+  });
+
   it("normalise les erreurs de validation de l'API", async () => {
     mockApi(() => ({
       status: 400,

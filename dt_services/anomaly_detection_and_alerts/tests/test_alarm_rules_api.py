@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from dt_data_management.data_storage.models import AlarmRule, Alert, Zone
@@ -143,6 +143,47 @@ class AlarmRulesApiTests(TestCase):
         self.assertEqual(client.get("/api/alarm-admin/session/").json()["username"], "admin")
         csrf_token = client.cookies["csrftoken"].value
         self.assertEqual(client.delete("/api/alarm-admin/session/", HTTP_X_CSRFTOKEN=csrf_token).status_code, 204)
+
+    @override_settings(ALLOWED_HOSTS=["api.example.org"], CSRF_TRUSTED_ORIGINS=["https://gridd.example.org"])
+    def test_admin_login_from_frontend_on_another_subdomain_uses_token_from_body(self):
+        # Le frontend (gridd.example.org) ne peut pas lire le cookie csrftoken de
+        # l'API (api.example.org) : il utilise le jeton renvoyé dans le corps.
+        client = APIClient(enforce_csrf_checks=True, HTTP_HOST="api.example.org")
+        headers = {"HTTP_ORIGIN": "https://gridd.example.org", "secure": True}
+        token = client.get("/api/csrf/", secure=True).json()["csrf_token"]
+        self.assertTrue(client.get("/api/alarm-admin/session/", secure=True).json()["csrf_token"])
+
+        accepted = client.post(
+            "/api/alarm-admin/session/",
+            {"username": "admin", "password": "safe-test-password"},
+            format="json",
+            HTTP_X_CSRFTOKEN=token,
+            HTTP_REFERER="https://gridd.example.org/alarms/rules",
+            **headers,
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        rotated = accepted.json()["csrf_token"]  # login() renouvelle le jeton
+
+        created = client.post(
+            self.url, self.payload(), format="json", HTTP_X_CSRFTOKEN=rotated,
+            HTTP_REFERER="https://gridd.example.org/alarms/rules/new", **headers,
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+
+    @override_settings(CSRF_TRUSTED_ORIGINS=[])
+    def test_csrf_refusal_is_explicit_json(self):
+        client = APIClient(enforce_csrf_checks=True)
+        token = client.get("/api/csrf/").json()["csrf_token"]
+        refused = client.post(
+            "/api/alarm-admin/session/",
+            {"username": "admin", "password": "safe-test-password"},
+            format="json",
+            HTTP_X_CSRFTOKEN=token,
+            HTTP_ORIGIN="https://inconnu.example.org",
+        )
+        self.assertEqual(refused.status_code, 403)
+        self.assertEqual(refused.json()["code"], "csrf_failed")
+        self.assertIn("Origin checking failed", refused.json()["detail"])
 
     def test_manager_full_lifecycle(self):
         response = self.client_manager.post(self.url, self.payload(), format="json")

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, errorMessage } from "../../requests/httpClient";
+import { errorMessage } from "../../requests/httpClient";
 import { getAdminSession, loginAdmin, logoutAdmin, type AdminSession } from "../../services/adminSessionService";
 
 export function AdminAccess({ children }: { children: ReactNode }) {
@@ -29,9 +29,9 @@ export function AdminAccess({ children }: { children: ReactNode }) {
       setSession(await loginAdmin(username, password));
       setPassword("");
     } catch (cause: unknown) {
-      setError(cause instanceof ApiError && cause.status === 403
-        ? "Accès administrateur refusé."
-        : errorMessage(cause, "Connexion impossible."));
+      // Message de l'API tel quel : un refus d'identifiants et un refus CSRF
+      // (configuration) ne doivent pas s'afficher de la même façon.
+      setError(errorMessage(cause, "Connexion impossible."));
     } finally {
       setPending(false);
     }

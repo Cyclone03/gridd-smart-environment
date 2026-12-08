@@ -46,6 +46,7 @@ cp backend/.env.example backend/.env
 # ALLOWED_HOSTS=api.gridd.example.org,
 # CORS_ALLOWED_ORIGINS=https://gridd.example.org,
 # CSRF_TRUSTED_ORIGINS=https://api.gridd.example.org, USE_X_FORWARDED_PROTO=true
+# (les origines de CORS_ALLOWED_ORIGINS sont ajoutées d'office aux origines CSRF de confiance)
 docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml config --quiet
 docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml build api
 docker compose --project-directory . --env-file backend/.env -f backend/docker-compose.yml up -d api

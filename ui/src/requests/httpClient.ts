@@ -63,7 +63,20 @@ function serializeQuery(query?: Record<string, QueryValue>): string {
   return text ? `?${text}` : "";
 }
 
+/**
+ * Jeton CSRF renvoyé par l'API dans le corps de ses réponses (`csrf_token`).
+ * Quand l'API est sur un autre (sous-)domaine que le frontend, son cookie
+ * `csrftoken` n'est pas lisible ici : le jeton gardé en mémoire est alors le
+ * seul moyen de remplir l'en-tête `X-CSRFToken`.
+ */
+let csrfTokenFromApi: string | null = null;
+
+export function setCsrfToken(token: unknown): void {
+  if (typeof token === "string" && token) csrfTokenFromApi = token;
+}
+
 function csrfToken(): string | null {
+  if (csrfTokenFromApi) return csrfTokenFromApi;
   if (typeof document === "undefined") return null;
   const entry = document.cookie.split("; ").find((cookie) => cookie.startsWith("csrftoken="));
   return entry ? decodeURIComponent(entry.slice("csrftoken=".length)) : null;

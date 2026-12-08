@@ -179,8 +179,14 @@ WEBSOCKET_ALLOWED_ORIGINS = ALLOWED_HOSTS + CORS_ALLOWED_ORIGINS
 if DEBUG:
     WEBSOCKET_ALLOWED_ORIGINS += ["localhost", "127.0.0.1", "[::1]"]
 
-# Nécessaire pour l'admin Django derrière HTTPS (ex. « https://api.example.org »).
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+# Origines dont les requêtes d'écriture (POST, PATCH, DELETE) sont acceptées
+# par la protection CSRF : celles de CSRF_TRUSTED_ORIGINS (ex. l'admin Django
+# derrière HTTPS, « https://api.example.org ») et celles du frontend, déjà
+# autorisées dans CORS_ALLOWED_ORIGINS. Sans ces dernières, la connexion à
+# l'administration depuis l'interface est refusée (403 « Origin checking failed »).
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(env_list("CSRF_TRUSTED_ORIGINS") + CORS_ALLOWED_ORIGINS))
+# Refus CSRF sur /api/ : réponse JSON lisible par le frontend.
+CSRF_FAILURE_VIEW = "config.views.csrf_failure"
 
 if env_bool("USE_X_FORWARDED_PROTO", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

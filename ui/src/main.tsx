@@ -8,15 +8,17 @@ import { initializeCsrf } from "./requests/csrf";
 async function bootstrap() {
   try {
     await initializeCsrf();
-
-    createRoot(document.getElementById("root")!).render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
   } catch (error) {
+    // L'interface reste utilisable en lecture même si l'API ne répond pas :
+    // le jeton sera de toute façon renvoyé par /api/alarm-admin/session/.
     console.error("Erreur d'initialisation CSRF :", error);
   }
+
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
 }
 
-bootstrap();
+void bootstrap();
